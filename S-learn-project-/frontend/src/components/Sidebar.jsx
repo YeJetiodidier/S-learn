@@ -33,6 +33,7 @@ const Sidebar = () => {
 
   const navItems = [
     { icon: "🏠", label: "Dashboard", action: () => handleNavigate("/dashboard"), active: location.pathname === "/dashboard" },
+    { icon: "✨", label: "AI Assistant", action: () => handleNavigate("/assistant"), active: location.pathname.startsWith("/assistant") },
     { icon: "📖", label: "Learn & Notes", action: () => handleNavigate("/learn"), active: location.pathname.startsWith("/learn") },
     { icon: "🎓", label: "Practice Exam", action: () => handleNavigate("/exam"), active: location.pathname.startsWith("/exam") },
     { icon: "📄", label: "GCE Papers", action: () => handleNavigate("/gce-papers"), active: location.pathname.startsWith("/gce-papers") || location.pathname.startsWith("/smartsubjects") },

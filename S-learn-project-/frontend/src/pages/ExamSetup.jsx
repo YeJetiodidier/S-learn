@@ -11,14 +11,12 @@ const ExamSetup = () => {
   const location = useLocation();
   const [isSelectorOpen, setIsSelectorOpen] = useState(true);
 
-  const handleCloseSelector = useCallback(() => {
+  const handleCloseSelector = useCallback((reason) => {
     setIsSelectorOpen(false);
-    if (window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/dashboard");
-    }
-  }, [navigate]);
+    // Never navigate(-1) when a mode was selected (that races with navigate(mode.path) on mobile).
+    // Even on Cancel/backdrop dismiss, keep the user on /exam showing the 4 Exam Mode tiles directly.
+    if (reason === "select") return;
+  }, []);
 
   return (
     <div className="db-layout">

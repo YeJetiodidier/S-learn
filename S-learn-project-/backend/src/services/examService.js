@@ -157,20 +157,20 @@ export const getTopics = async (subject) => {
 export const generateExam = async ({ subject, topic, count, papers = [] }) => {
     const safeCount = Math.max(1, Number(count) || 5);
 
-    // 1. Prefer the locally trained ML model from historical papers.
-    const mlQuestions = await generateWithLocalML({ subject, topic, count: safeCount, papers });
-    if (mlQuestions.length >= safeCount) {
-        return mlQuestions;
-    }
-
-    // 2. Try the configured cloud LLM when the local model cannot produce enough questions.
+    // 1. Prefer Google Gemini (or configured cloud LLM) first.
     try {
         const llmQuestions = await generateQuestionsWithLLM({ subject, topic, count: safeCount, papers });
         if (llmQuestions.length >= safeCount) {
             return llmQuestions.slice(0, safeCount);
         }
     } catch (err) {
-        console.warn("LLM exam generation unavailable, falling back to local generation:", err.message);
+        console.warn("LLM exam generation unavailable, falling back to local ML:", err.message);
+    }
+
+    // 2. Fall back to the locally trained ML model from historical papers.
+    const mlQuestions = await generateWithLocalML({ subject, topic, count: safeCount, papers });
+    if (mlQuestions.length >= safeCount) {
+        return mlQuestions;
     }
 
     // 3. Fetch existing questions from DB

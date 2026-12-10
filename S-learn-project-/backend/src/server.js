@@ -8,6 +8,7 @@ import connectDB, { pool } from "./config/db.js";
 import appDataRoutes from "./routes/appData.js";
 import blobUploadRoutes from "./routes/blobUpload.js";
 import examRoutes from "./routes/exam.js";
+import assistantRoutes from "./routes/assistant.js";
 import { getMLRuntimeStatus } from "./services/mlExamService.js";
 import { isDatabaseUnavailable } from "./utils/databaseErrors.js";
 
@@ -44,6 +45,7 @@ app.use(express.json());
 app.use("/api/data", appDataRoutes);
 app.use("/api/blob-upload", blobUploadRoutes);
 app.use("/api/exam", examRoutes);
+app.use("/api/assistant", assistantRoutes);
 
 if (fs.existsSync(documentsDir)) {
   app.use(

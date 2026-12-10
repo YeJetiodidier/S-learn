@@ -9,6 +9,12 @@ const DEPRECATED_MODEL_RE = /^(?:gemini-(?:1\.5|2\.0|2\.5)-|gemini-4-argon$)/i;
 let cachedKey = "";
 let cachedClient = null;
 let warnedDeprecatedModel = "";
+const modelCooldownUntil = new Map();
+const TRANSIENT_COOLDOWN_MS = 2 * 60 * 1000;
+
+export const resetGeminiCooldowns = () => {
+  modelCooldownUntil.clear();
+};
 
 export const resolveGeminiModel = (rawModel = process.env.GEMINI_MODEL) => {
   const configured = String(rawModel || "").trim();
@@ -25,17 +31,23 @@ export const resolveGeminiModel = (rawModel = process.env.GEMINI_MODEL) => {
   return configured;
 };
 
-export const getGeminiModelCandidates = (primaryModel = resolveGeminiModel()) => {
+export const getGeminiModelCandidates = (primaryModel = resolveGeminiModel(), now = Date.now()) => {
   const seen = new Set();
-  const candidates = [];
+  const available = [];
+  const coolingDown = [];
   for (const name of [primaryModel, ...FALLBACK_GEMINI_MODELS]) {
     const clean = String(name || "").trim();
     if (clean && !seen.has(clean)) {
       seen.add(clean);
-      candidates.push(clean);
+      const until = modelCooldownUntil.get(clean) || 0;
+      if (until > now) {
+        coolingDown.push(clean);
+      } else {
+        available.push(clean);
+      }
     }
   }
-  return candidates;
+  return [...available, ...coolingDown];
 };
 
 export const isTransientGeminiError = (err) => {
@@ -112,11 +124,13 @@ export const createGeminiJsonInteraction = async ({
 
     try {
       const interaction = await client.interactions.create(params);
+      modelCooldownUntil.delete(candidateModel);
       return interaction?.output_text || "";
     } catch (err) {
       lastError = err;
       const hasNext = i < candidates.length - 1;
       if (hasNext && isTransientGeminiError(err)) {
+        modelCooldownUntil.set(candidateModel, Date.now() + TRANSIENT_COOLDOWN_MS);
         console.warn(
           `Gemini model "${candidateModel}" temporarily unavailable (${err?.status || err?.message}); trying "${candidates[i + 1]}".`,
         );

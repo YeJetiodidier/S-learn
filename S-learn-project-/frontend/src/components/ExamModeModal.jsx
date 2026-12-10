@@ -10,7 +10,7 @@ function ExamModeModal({ isOpen, onClose, routeState = null }) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") onClose?.();
+      if (event.key === "Escape") onClose?.("dismiss");
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -19,8 +19,10 @@ function ExamModeModal({ isOpen, onClose, routeState = null }) {
   if (!isOpen) return null;
 
   const handleSelect = (mode) => {
-    onClose?.();
-    navigate(mode.path, routeState ? { state: routeState } : undefined);
+    onClose?.("select");
+    if (location.pathname !== mode.path) {
+      navigate(mode.path, routeState ? { state: routeState } : undefined);
+    }
   };
 
   return (
@@ -29,7 +31,7 @@ function ExamModeModal({ isOpen, onClose, routeState = null }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="choose-exam-mode-heading"
-      onClick={onClose}
+      onClick={() => onClose?.("dismiss")}
     >
       <div className="exam-mode-sheet" onClick={(event) => event.stopPropagation()}>
         <div className="exam-mode-handle" aria-hidden="true" />
@@ -65,7 +67,7 @@ function ExamModeModal({ isOpen, onClose, routeState = null }) {
         </div>
 
         <div className="exam-mode-footer">
-          <button type="button" className="exam-mode-cancel" onClick={onClose}>
+          <button type="button" className="exam-mode-cancel" onClick={() => onClose?.("dismiss")}>
             Cancel
           </button>
         </div>

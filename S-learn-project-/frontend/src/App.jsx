@@ -15,6 +15,7 @@ import MarkAnswersPage from "./pages/MarkAnswersPage";
 import PreGcePage from "./pages/PreGcePage";
 import QuizEnginePage from "./pages/QuizEnginePage";
 import LearningPage from "./pages/LearningPage";
+import AssistantPage from "./pages/AssistantPage";
 import ExamRun from "./pages/ExamRun";
 import Result from "./pages/Result";
 import ResetPassword from "./pages/ResetPassword";
@@ -51,6 +52,7 @@ function App() {
         <Route path="/sciencelab" element={<RequireAuth><ScienceLab /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
         <Route path="/learn" element={<RequireAuth><LearningPage /></RequireAuth>} />
+        <Route path="/assistant" element={<RequireAuth><AssistantPage /></RequireAuth>} />
         <Route path="/exam" element={<RequireAuth><ExamSetup /></RequireAuth>} />
         <Route path="/exam/model-answers" element={<RequireAuth><ModelAnswersPage /></RequireAuth>} />
         <Route path="/exam/mark-answers" element={<RequireAuth><MarkAnswersPage /></RequireAuth>} />

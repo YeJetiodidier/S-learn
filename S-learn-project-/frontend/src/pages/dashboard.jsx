@@ -549,7 +549,15 @@ function Dashboard() {
   );
 
   const quickStartItems = useMemo(() => {
-    const dynamicItems = [];
+    const dynamicItems = [
+      {
+        key: "ai-assistant",
+        icon: "✨",
+        label: "S-Learn AI Assistant",
+        sub: "Personalized GCE tutor & study coach",
+        onClick: () => navigate("/assistant"),
+      },
+    ];
 
     if (studyProgress.length > 0) {
       const recent = studyProgress[0];

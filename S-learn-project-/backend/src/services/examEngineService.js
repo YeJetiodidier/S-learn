@@ -364,7 +364,51 @@ export const generateMarkingQuestions = async ({
 }) => {
   const safeCount = Math.min(6, Math.max(1, Number(count) || 3));
 
-  // 1. Ground with our trained ML model first
+  // 1. Prefer Gemini AI first for fresh Cameroon GCE structured marking questions
+  const systemPrompt =
+    "You are a Cameroon GCE examiner creating short-answer and structured exam questions for students to answer and have marked. Include a complete full-marks expectedAnswer and concise marking keyPoints for every question. Return strictly valid JSON.";
+
+  const userPrompt = `
+Create ${safeCount} realistic ${level} GCE structured exam questions for:
+- Subject: ${subject}
+- Topic: ${topic}
+
+Return valid JSON:
+{
+  "questions": [
+    {
+      "id": "q1",
+      "question": "Clear GCE-style question with command word",
+      "marks": 4,
+      "hint": "Short hint on what examiners expect",
+      "expectedAnswer": "Complete full-marks model answer to this exact question",
+      "keyPoints": ["Key marking point 1", "Key marking point 2"]
+    }
+  ]
+}
+`.trim();
+
+  try {
+    const ai = await callLLMJson({ systemPrompt, userPrompt, maxTokens: 2000 });
+    if (ai && Array.isArray(ai.questions) && ai.questions.length > 0) {
+      return {
+        source: "ai",
+        engine: "Gemini AI",
+        questions: ai.questions.slice(0, safeCount).map((q, idx) => ({
+          id: q.id || `mq-${Date.now()}-${idx}`,
+          question: String(q.question || ""),
+          marks: Math.min(20, Math.max(1, Number(q.marks) || 4)),
+          hint: String(q.hint || ""),
+          expectedAnswer: String(q.expectedAnswer || ""),
+          keyPoints: Array.isArray(q.keyPoints) ? q.keyPoints.map(String) : [],
+        })),
+      };
+    }
+  } catch (err) {
+    console.warn("Guided marking questions Gemini failed, falling back to local ML:", err.message);
+  }
+
+  // 2. Fallback to trained local ML model
   const mlItems = await generateWithLocalML({
     level,
     subject,
@@ -386,44 +430,6 @@ export const generateMarkingQuestions = async ({
         keyPoints: q.keyPoints || [],
       })),
     };
-  }
-
-  const systemPrompt =
-    "You are a Cameroon GCE examiner creating short-answer and structured exam questions for students to answer and have marked. Return strictly valid JSON.";
-
-  const userPrompt = `
-Create ${safeCount} realistic ${level} GCE structured exam questions for:
-- Subject: ${subject}
-- Topic: ${topic}
-
-Return valid JSON:
-{
-  "questions": [
-    {
-      "id": "q1",
-      "question": "Clear GCE-style question with command word",
-      "marks": 4,
-      "hint": "Short hint on what examiners expect"
-    }
-  ]
-}
-`.trim();
-
-  try {
-    const ai = await callLLMJson({ systemPrompt, userPrompt, maxTokens: 1600 });
-    if (ai && Array.isArray(ai.questions) && ai.questions.length > 0) {
-      return {
-        source: "ai",
-        questions: ai.questions.slice(0, safeCount).map((q, idx) => ({
-          id: q.id || `mq-${Date.now()}-${idx}`,
-          question: String(q.question || ""),
-          marks: Math.min(20, Math.max(1, Number(q.marks) || 4)),
-          hint: String(q.hint || ""),
-        })),
-      };
-    }
-  } catch (err) {
-    console.warn("Guided marking questions AI failed, using fallback:", err.message);
   }
 
   const defaults = [
@@ -798,39 +804,9 @@ export const generatePreGceSimulation = async ({
     };
   };
 
-  // 1. Query the trained ML model (Node-native runtime from slearn_exam_model_runtime.json.gz) FIRST
-  const mlQuestions = await generateWithLocalML({
-    level,
-    subject,
-    topic: topic || "Full Syllabus",
-    paperType: safePaperType,
-    count: safeCount,
-  });
-
-  if (mlQuestions.length >= safeCount && mlQuestions.meta?.subjectMatched) {
-    const sliced = mlQuestions.slice(0, safeCount);
-    const enriched =
-      safePaperType === "paper1"
-        ? await enrichQuestionExplanations(sliced, { level, subject })
-        : sliced;
-    return attachGceBoardMeta({
-      source: "ml",
-      engine: "Trained ML Model",
-      level,
-      subject,
-      topic: topic || "Full Syllabus",
-      paperType: safePaperType,
-      paperCode: `${officialCode} / ${paperNumberText}`,
-      instructions: officialRubric[0],
-      durationMinutes: Number(durationMinutes) || 30,
-      paperKeywords: mlQuestions.meta?.paperKeywords || [],
-      questions: enriched,
-    });
-  }
-
-  // 2. Fall back to OpenAI/Gemini (grounded with any ML keywords/samples) for subjects not yet in ML corpus
+  // 1. Prefer Google Gemini AI first for authentic Cameroon GCE simulations
   const systemPrompt =
-    "You are a Cameroon GCE Board examination setter. Create authentic, rigorous, syllabus-accurate GCE simulation questions for Paper 1 (MCQ), Paper 2 (Structured/Essay), or Paper 3 (Practical/Case Study/Applied). Return strictly valid JSON.";
+    "You are a Cameroon GCE Board examination setter. Create authentic, rigorous, syllabus-accurate GCE simulation questions for Paper 1 (MCQ), Paper 2 (Structured/Essay), or Paper 3 (Practical/Case Study/Applied) with real, complete answers and clear syllabus explanations. Never output placeholder advice or refer to 'the student'. Return strictly valid JSON.";
 
   const userPrompt = isWritten
     ? `
@@ -850,7 +826,7 @@ Return valid JSON:
       "topicTag": "Specific syllabus topic",
       "question_text": "Full GCE question (may include parts a, b, c)",
       "marks": ${safePaperType === "paper3" ? 10 : 6},
-      "modelAnswer": "Complete exam-standard marking scheme answer",
+      "modelAnswer": "Complete exam-standard marking scheme answer with exact facts, formulas, and workings",
       "keyPoints": ["Key point 1", "Key point 2", "Key point 3"]
     }
   ]
@@ -873,7 +849,7 @@ Return valid JSON:
       "question_text": "Authentic GCE multiple-choice stem",
       "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
       "answer": "Exact text of the correct option",
-      "explanation": "Concise syllabus explanation of why this answer is correct"
+      "explanation": "Concrete 2-sentence syllabus explanation showing why this answer is correct"
     }
   ]
 }
@@ -911,7 +887,7 @@ Return valid JSON:
       if (normalized.length > 0) {
         return attachGceBoardMeta({
           source: "ai",
-          engine: mlQuestions.length > 0 ? "ML + AI Hybrid" : "AI GCE Setter",
+          engine: "Gemini AI",
           level,
           subject,
           topic: topic || "Full Syllabus",
@@ -924,11 +900,24 @@ Return valid JSON:
       }
     }
   } catch (err) {
-    console.warn("Pre-GCE AI generation failed, falling back:", err.message);
+    console.warn("Pre-GCE Gemini generation failed, falling back to local ML:", err.message);
   }
 
-  // 3. If ML returned partial/cross-subject questions, use them cleanly before generic fallback
+  // 2. Fallback to trained local ML model (slearn_exam_model_runtime.json.gz)
+  const mlQuestions = await generateWithLocalML({
+    level,
+    subject,
+    topic: topic || "Full Syllabus",
+    paperType: safePaperType,
+    count: safeCount,
+  });
+
   if (mlQuestions.length > 0) {
+    const sliced = mlQuestions.slice(0, safeCount);
+    const enriched =
+      safePaperType === "paper1"
+        ? await enrichQuestionExplanations(sliced, { level, subject })
+        : sliced;
     return attachGceBoardMeta({
       source: "ml",
       engine: "Trained ML Model",
@@ -939,7 +928,8 @@ Return valid JSON:
       paperCode: `${officialCode} / ${paperNumberText}`,
       instructions: officialRubric[0],
       durationMinutes: Number(durationMinutes) || 30,
-      questions: mlQuestions,
+      paperKeywords: mlQuestions.meta?.paperKeywords || [],
+      questions: enriched,
     });
   }
 
@@ -1017,39 +1007,10 @@ export const generateFreshQuiz = async ({
     .filter(Boolean)
     .slice(-60);
 
-  // 1. Draw fresh, non-repeating questions straight from our trained ML model first
-  const mlQuiz = await generateWithLocalML({
-    level,
-    subject,
-    topic,
-    paperType: "paper1",
-    count: safeCount,
-    excludeQuestions: excludedList,
-  });
-
-  if (mlQuiz.length >= safeCount && mlQuiz.meta?.subjectMatched) {
-    const enrichedQuiz = await enrichQuestionExplanations(mlQuiz.slice(0, safeCount), {
-      level,
-      subject,
-    });
-    return {
-      source: "ml",
-      engine: "Trained ML Model",
-      level,
-      subject,
-      topic,
-      difficulty,
-      quizTitle: `${subject}: ${topic} (GCE Syllabus Quiz)`,
-      questions: enrichedQuiz.map((q) => ({
-        ...q,
-        concept: q.concept || q.topicTag || topic,
-      })),
-    };
-  }
-
+  // 1. Prefer Google Gemini AI first for fresh, non-repeating syllabus quizzes
   const seed = randomUUID().slice(0, 8);
   const systemPrompt =
-    "You are an adaptive Cameroon GCE syllabus quiz engine. Every quiz is drawn fresh directly from the syllabus with unique phrasing, varied sub-topics, and clear teaching explanations. Never repeat any excluded question. Return strictly valid JSON.";
+    "You are an adaptive Cameroon GCE syllabus quiz engine. Every quiz is drawn fresh directly from the syllabus with unique phrasing, varied sub-topics, and concrete teaching explanations. Never repeat any excluded question. Return strictly valid JSON.";
 
   const userPrompt = `
 Generate ${safeCount} brand-new, non-repeating multiple-choice quiz questions drawn fresh from the ${level} ${subject} syllabus.
@@ -1096,6 +1057,7 @@ Return valid JSON:
       if (normalized.length > 0) {
         return {
           source: "ai",
+          engine: "Gemini AI",
           level,
           subject,
           topic,
@@ -1106,7 +1068,37 @@ Return valid JSON:
       }
     }
   } catch (err) {
-    console.warn("Quiz Engine AI generation failed, falling back:", err.message);
+    console.warn("Quiz Engine Gemini generation failed, falling back to local ML:", err.message);
+  }
+
+  // 2. Fallback to trained local ML model
+  const mlQuiz = await generateWithLocalML({
+    level,
+    subject,
+    topic,
+    paperType: "paper1",
+    count: safeCount,
+    excludeQuestions: excludedList,
+  });
+
+  if (mlQuiz.length >= safeCount && mlQuiz.meta?.subjectMatched) {
+    const enrichedQuiz = await enrichQuestionExplanations(mlQuiz.slice(0, safeCount), {
+      level,
+      subject,
+    });
+    return {
+      source: "ml",
+      engine: "Trained ML Model",
+      level,
+      subject,
+      topic,
+      difficulty,
+      quizTitle: `${subject}: ${topic} (GCE Syllabus Quiz)`,
+      questions: enrichedQuiz.map((q) => ({
+        ...q,
+        concept: q.concept || q.topicTag || topic,
+      })),
+    };
   }
 
   const fallback = await generateExam({ subject, topic, count: safeCount, papers });
