@@ -19,6 +19,7 @@ import {
   extractTextFromPdfBuffer,
   parseQuestionsFromPaperText,
 } from "../utils/pdfTextExtractor.js";
+import { createGeminiJsonInteraction } from "./geminiClient.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCUMENTS_DIR = path.resolve(
@@ -46,9 +47,27 @@ const parseJsonSafe = (raw) => {
 };
 
 const callLLMJson = async ({ systemPrompt, userPrompt, imageDataUrl = null, maxTokens = 2800 }) => {
-  const openAiKey = process.env.OPENAI_API_KEY;
-  const geminiKey = process.env.GEMINI_API_KEY;
+  const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const openAiKey = (process.env.OPENAI_API_KEY || "").trim();
 
+  // 1. Prefer Google Gemini first via the official @google/genai Interactions API
+  if (geminiKey) {
+    try {
+      const raw = await createGeminiJsonInteraction({
+        systemPrompt,
+        userPrompt,
+        imageDataUrl,
+        maxTokens,
+      });
+      const parsed = parseJsonSafe(raw);
+      if (parsed) return parsed;
+    } catch (err) {
+      if (!openAiKey) throw err;
+      console.warn("Gemini request failed, trying OpenAI fallback:", err.message);
+    }
+  }
+
+  // 2. Optional OpenAI fallback
   if (openAiKey) {
     const userContent = imageDataUrl
       ? [
@@ -82,42 +101,6 @@ const callLLMJson = async ({ systemPrompt, userPrompt, imageDataUrl = null, maxT
 
     const data = await response.json();
     const raw = data?.choices?.[0]?.message?.content || "";
-    return parseJsonSafe(raw);
-  }
-
-  if (geminiKey) {
-    const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
-    const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
-    if (imageDataUrl && imageDataUrl.includes(",")) {
-      const [meta, base64] = imageDataUrl.split(",");
-      const mimeMatch = meta.match(/data:([^;]+);base64/);
-      parts.push({
-        inline_data: {
-          mime_type: mimeMatch ? mimeMatch[1] : "image/jpeg",
-          data: base64,
-        },
-      });
-    }
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
-      },
-    );
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Gemini request failed (${response.status}): ${errText}`);
-    }
-
-    const data = await response.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join("\n") || "";
     return parseJsonSafe(raw);
   }
 

@@ -1,6 +1,7 @@
 // Exam Service - provides topic list and random question generation
 import { pool } from "../config/db.js";
 import { generateWithLocalML } from "./mlExamService.js";
+import { createGeminiJsonInteraction } from "./geminiClient.js";
 import { randomUUID } from "crypto";
 
 const shuffleOptions = (options) => {
@@ -80,8 +81,23 @@ Do not include markdown fences, commentary, or extra text.
 };
 
 const generateQuestionsWithLLM = async ({ subject, topic, count, papers = [] }) => {
-    const openAiKey = process.env.OPENAI_API_KEY;
-    const geminiKey = process.env.GEMINI_API_KEY;
+    const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
+    const openAiKey = (process.env.OPENAI_API_KEY || "").trim();
+
+    // 1. Prefer Google Gemini first via the official @google/genai Interactions API
+    if (geminiKey) {
+        try {
+            const raw = await createGeminiJsonInteraction({
+                systemPrompt: "You are a careful exam-generation assistant. Return only valid JSON.",
+                userPrompt: buildExamPrompt({ subject, topic, count, papers }),
+                maxTokens: 2800,
+            });
+            return parseJsonResponse(raw);
+        } catch (err) {
+            if (!openAiKey) throw err;
+            console.warn("Gemini question generation failed, trying OpenAI fallback:", err.message);
+        }
+    }
 
     if (openAiKey) {
         const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -96,7 +112,7 @@ const generateQuestionsWithLLM = async ({ subject, topic, count, papers = [] }) 
                 messages: [
                     {
                         role: "system",
-                        content: "You are a careful exam-generation assistant. Return only valid JSON." ,
+                        content: "You are a careful exam-generation assistant. Return only valid JSON.",
                     },
                     {
                         role: "user",
@@ -113,33 +129,6 @@ const generateQuestionsWithLLM = async ({ subject, topic, count, papers = [] }) 
 
         const json = await response.json();
         const raw = json?.choices?.[0]?.message?.content;
-        return parseJsonResponse(raw);
-    }
-
-    if (geminiKey) {
-        const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                contents: [
-                    {
-                        parts: [{ text: buildExamPrompt({ subject, topic, count, papers }) }],
-                    },
-                ],
-                generationConfig: {
-                    responseMimeType: "application/json",
-                },
-            }),
-        });
-
-        if (!response.ok) {
-            const text = await response.text();
-            throw new Error(`Gemini question generation failed: ${text}`);
-        }
-
-        const json = await response.json();
-        const raw = json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join("\n") || "";
         return parseJsonResponse(raw);
     }
 
