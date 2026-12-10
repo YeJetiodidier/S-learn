@@ -92,6 +92,8 @@ function MarkAnswersPage() {
         question: q.question,
         maxMarks: q.marks || 4,
         hint: q.hint || "",
+        expectedAnswer: q.expectedAnswer || "",
+        expectedKeyPoints: Array.isArray(q.keyPoints) ? q.keyPoints : [],
         studentAnswer: "",
       }));
       setGuidedEntries(qs);

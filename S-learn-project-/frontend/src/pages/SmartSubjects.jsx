@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import StatusBanner from "../components/StatusBanner";
 import {
@@ -8,6 +8,7 @@ import {
   getAllGceSubjects,
   inferStreamForSubject,
 } from "../data/syllabusCatalog";
+import { getBackendUrl } from "../utils/backendConfig";
 import { getFriendlyErrorMessage } from "../utils/friendlyError";
 import {
   getPapers,
@@ -23,7 +24,6 @@ import "../dashboard.css";
 import "../App.css";
 
 function SmartSubjects() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [level, setLevel] = useState("");
   const [stream, setStream] = useState("All");
@@ -31,7 +31,6 @@ function SmartSubjects() {
   const [paper, setPaper] = useState("");
   const [year, setYear] = useState("");
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("search") || "");
-  const [showDirectory, setShowDirectory] = useState(true);
 
   const [allPapers, setAllPapers] = useState([]);
   const [pendingPapers, setPendingPapers] = useState([]);
@@ -338,43 +337,43 @@ function SmartSubjects() {
     );
   });
 
-  const filteredGceSubjects = useMemo(() => {
-    return gceCatalog.filter((item) => {
-      if (level && item.level.toLowerCase() !== level.toLowerCase()) return false;
-      if (stream !== "All" && item.stream !== stream) return false;
-      if (subject && item.name.toLowerCase() !== subject.toLowerCase()) return false;
-      if (normalizedQuery) {
-        const hay = `${item.name} ${item.code} ${item.level} ${item.stream} ${(item.papers || []).join(" ")}`.toLowerCase();
-        if (!hay.includes(normalizedQuery)) return false;
-      }
-      return true;
-    });
-  }, [gceCatalog, level, stream, subject, normalizedQuery]);
-
-  const normalizePaperLink = (rawLink) => {
+  const normalizePaperLink = (rawLink, { download = false } = {}) => {
     if (!rawLink) return "";
 
     const value = rawLink.trim();
     if (!value) return "";
 
+    const backendBase = getBackendUrl() || window.location.origin;
+    let resolved = value;
+
     if (/^https?:\/\//i.test(value)) {
       const normalized = new URL(value);
       if (normalized.hostname === "localhost" || normalized.hostname === "127.0.0.1") {
-        normalized.protocol = window.location.protocol;
-        normalized.hostname = window.location.hostname;
-        normalized.port = window.location.port;
+        const target = new URL(backendBase);
+        normalized.protocol = target.protocol;
+        normalized.hostname = target.hostname;
+        normalized.port = target.port;
       }
-      return normalized.toString();
+      resolved = normalized.toString();
+    } else if (value.startsWith("/documents/")) {
+      resolved = `${backendBase}${value}`;
+    } else if (value.startsWith("documents/")) {
+      resolved = `${backendBase}/${value}`;
+    } else if (value.startsWith("/")) {
+      resolved = `${window.location.origin}${value}`;
     }
 
-    if (value.startsWith("/")) return `${window.location.origin}${value}`;
-    if (value.startsWith("documents/")) return `${window.location.origin}/${value}`;
-    return value;
+    if (download && resolved.includes("/documents/")) {
+      const url = new URL(resolved);
+      url.searchParams.set("download", "1");
+      return url.toString();
+    }
+    return resolved;
   };
 
   const handleDownload = async (e, p) => {
     e.preventDefault();
-    const paperLink = normalizePaperLink(p.link);
+    const paperLink = normalizePaperLink(p.link, { download: true });
     if (!paperLink) {
       setFeedback({ type: "error", message: "No downloadable link is available for this paper." });
       return;
@@ -389,16 +388,17 @@ function SmartSubjects() {
 
       const a = document.createElement("a");
       a.href = blobUrl;
+      const cleanPath = paperLink.split("?")[0];
       const filename =
-        paperLink.split("/").pop() || `${p.subject}_${p.paper_name}.pdf`;
-      a.download = filename;
+        decodeURIComponent(cleanPath.split("/").pop() || "") || `${p.subject}_${p.paper_name}.pdf`;
+      a.download = filename.endsWith(".pdf") ? filename : `${filename}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(blobUrl);
     } catch (error) {
       console.error(
-        "Programmatic download failed, opening in new tab instead:",
+        "Programmatic download failed, opening download link instead:",
         error,
       );
       window.open(paperLink, "_blank", "noopener,noreferrer");
@@ -418,7 +418,7 @@ function SmartSubjects() {
                 className="db-section-title ss-page-title"
                 style={{ fontSize: "1.8rem", margin: 0 }}
               >
-                Smart Subjects
+                GCE Papers
               </h1>
               <p
                 className="ss-page-sub"
@@ -428,7 +428,7 @@ function SmartSubjects() {
                   marginTop: "4px",
                 }}
               >
-                Find and access your past papers.
+                Browse, view, and download official Cameroon GCE past papers.
               </p>
             </div>
             <button
@@ -697,172 +697,11 @@ function SmartSubjects() {
               </div>
             </section>
 
-            {/* GCE BOARD RECOGNIZED SUBJECTS — LIST VIEW */}
-            <section className="db-section">
-              <div className="db-section-header">
-                <h2 className="db-section-title" style={{ color: "#1d4ed8" }}>
-                  GCE Board Subjects ({filteredGceSubjects.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setShowDirectory((v) => !v)}
-                  style={{
-                    border: "1px solid #cbd5e1",
-                    background: "white",
-                    color: "#475569",
-                    borderRadius: "10px",
-                    padding: "6px 12px",
-                    fontSize: "0.82rem",
-                    fontWeight: "600",
-                    cursor: "pointer",
-                  }}
-                >
-                  {showDirectory ? "Hide List" : "Show List"}
-                </button>
-              </div>
-
-              {showDirectory && (
-                <div
-                  role="list"
-                  style={{
-                    background: "white",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "16px",
-                    overflow: "hidden",
-                  }}
-                >
-                  {filteredGceSubjects.map((item) => {
-                    const matchedPaperCount = allPapers.filter(
-                      (p) =>
-                        String(p.subject || "").toLowerCase() === item.name.toLowerCase() &&
-                        (!p.level ||
-                          String(p.level).toLowerCase().includes(item.level.toLowerCase().replace("-level", ""))),
-                    ).length;
-
-                    return (
-                      <div
-                        key={item.id}
-                        role="listitem"
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: "14px",
-                          padding: "13px 18px",
-                          borderBottom: "1px solid #eef2f6",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <div style={{ display: "flex", alignItems: "center", gap: "12px", flex: 1, minWidth: "220px" }}>
-                          <span
-                            style={{
-                              width: "38px",
-                              height: "38px",
-                              borderRadius: "10px",
-                              background: `${item.accent}1a`,
-                              color: item.accent,
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: "1.15rem",
-                              flexShrink: 0,
-                            }}
-                          >
-                            {item.icon}
-                          </span>
-                          <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                              <strong style={{ fontSize: "0.96rem", color: "#0f172a" }}>{item.name}</strong>
-                              <span style={{ fontSize: "0.72rem", fontWeight: "700", padding: "2px 7px", borderRadius: "6px", background: "#f1f5f9", color: "#475569" }}>
-                                {item.code}
-                              </span>
-                              <span style={{ fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "999px", background: "#eff6ff", color: "#1d4ed8" }}>
-                                {item.level}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: "0.72rem",
-                                  fontWeight: "700",
-                                  padding: "2px 8px",
-                                  borderRadius: "999px",
-                                  background:
-                                    item.stream === "Science"
-                                      ? "#e0f2fe"
-                                      : item.stream === "Arts"
-                                        ? "#f3e8ff"
-                                        : "#dcfce7",
-                                  color:
-                                    item.stream === "Science"
-                                      ? "#0369a1"
-                                      : item.stream === "Arts"
-                                        ? "#7e22ce"
-                                        : "#15803d",
-                                }}
-                              >
-                                {item.stream}
-                              </span>
-                            </div>
-                            <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "#64748b" }}>
-                              {item.papers.join(" · ")}
-                              {matchedPaperCount > 0 ? ` · ${matchedPaperCount} PDF${matchedPaperCount === 1 ? "" : "s"} uploaded` : ""}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              navigate("/learn", {
-                                state: { level: item.level, subject: item.name, stream: item.stream },
-                              })
-                            }
-                            style={{
-                              padding: "7px 12px",
-                              fontSize: "0.8rem",
-                              fontWeight: "600",
-                              background: "#eff6ff",
-                              color: "#1d4ed8",
-                              border: "1px solid #dbeafe",
-                              borderRadius: "8px",
-                              cursor: "pointer",
-                            }}
-                          >
-                            📖 Notes
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              navigate("/exam", {
-                                state: { level: item.level, subject: item.name, stream: item.stream },
-                              })
-                            }
-                            style={{
-                              padding: "7px 12px",
-                              fontSize: "0.8rem",
-                              fontWeight: "600",
-                              background: "#f8fafc",
-                              color: "#334155",
-                              border: "1px solid #cbd5e1",
-                              borderRadius: "8px",
-                              cursor: "pointer",
-                            }}
-                          >
-                            🎓 Practice
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* UPLOADED PAPERS — COMPACT LIST VIEW */}
+            {/* GCE PAST PAPERS LIST — FRONT AND CENTER WITH VIEW & DOWNLOAD */}
             <section className="db-section">
               <div className="db-section-header">
                 <h2 className="db-section-title" style={{ color: "#4f46e5" }}>
-                  Uploaded Past Papers ({filteredPapers.length})
+                  GCE Past Papers ({filteredPapers.length})
                 </h2>
                 {isLoading && (
                   <span className="db-stat-label">Updating from vault...</span>

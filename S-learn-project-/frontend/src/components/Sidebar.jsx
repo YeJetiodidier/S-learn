@@ -35,7 +35,7 @@ const Sidebar = () => {
     { icon: "🏠", label: "Dashboard", action: () => handleNavigate("/dashboard"), active: location.pathname === "/dashboard" },
     { icon: "📖", label: "Learn & Notes", action: () => handleNavigate("/learn"), active: location.pathname.startsWith("/learn") },
     { icon: "🎓", label: "Practice Exam", action: () => handleNavigate("/exam"), active: location.pathname.startsWith("/exam") },
-    { icon: "📚", label: "Smart Subjects", action: () => handleNavigate("/smartsubjects"), active: location.pathname.startsWith("/smartsubjects") },
+    { icon: "📄", label: "GCE Papers", action: () => handleNavigate("/gce-papers"), active: location.pathname.startsWith("/gce-papers") || location.pathname.startsWith("/smartsubjects") },
     { icon: "🔬", label: "Science Lab", action: () => handleNavigate("/sciencelab"), active: location.pathname === "/sciencelab" },
     { icon: "📅", label: "Schedule", action: () => handleNavigate("/schedule"), active: location.pathname === "/schedule" },
     { icon: "⚙️", label: "Settings", action: () => handleNavigate("/settings"), active: location.pathname === "/settings" },

@@ -6,8 +6,7 @@ import ExamModeModal from "../components/ExamModeModal";
 import { SparklesIcon } from "../components/ExamModeIcons";
 import {
   ACADEMIC_LEVELS,
-  GCE_STREAMS,
-  getSubjectsForLevel,
+  getAllGceSubjects,
   getTopicsForSubject,
 } from "../data/syllabusCatalog";
 import { backendRequest } from "../firebase/apiClient";
@@ -36,12 +35,25 @@ function PreGcePage() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [level, setLevel] = useState(location.state?.level || "O-Level");
-  const [stream, setStream] = useState(location.state?.stream || "All");
-  const levelSubjects = getSubjectsForLevel(level, stream);
-  const [subject, setSubject] = useState(
-    location.state?.subject || levelSubjects[0]?.name || "Chemistry",
+  const allGceSubjects = getAllGceSubjects();
+  const initialLevel = location.state?.level || "O-Level";
+  const initialSubject = location.state?.subject || "Chemistry";
+  const matchedInitial =
+    allGceSubjects.find(
+      (s) =>
+        s.level === initialLevel &&
+        s.name.toLowerCase() === String(initialSubject).toLowerCase(),
+    ) ||
+    allGceSubjects.find(
+      (s) => s.name.toLowerCase() === String(initialSubject).toLowerCase(),
+    ) ||
+    allGceSubjects[0];
+
+  const [selectedSubjectKey, setSelectedSubjectKey] = useState(
+    `${matchedInitial.level}::${matchedInitial.name}`,
   );
+  const [level, setLevel] = useState(matchedInitial.level);
+  const [subject, setSubject] = useState(matchedInitial.name);
   const availableTopics = getTopicsForSubject(level, subject);
   const [topic, setTopic] = useState(location.state?.topic || "Full Syllabus");
   const initialPaperType = ["paper1", "paper2", "paper3"].includes(location.state?.paperType)
@@ -68,22 +80,12 @@ function PreGcePage() {
   const [summary, setSummary] = useState(null);
   const [modeModalOpen, setModeModalOpen] = useState(false);
 
-  const handleLevelChange = (nextLevel) => {
-    setLevel(nextLevel);
-    const nextList = getSubjectsForLevel(nextLevel, stream);
-    setSubject(nextList[0]?.name || "");
-    setTopic("Full Syllabus");
-  };
-
-  const handleStreamChange = (nextStream) => {
-    setStream(nextStream);
-    const nextList = getSubjectsForLevel(level, nextStream);
-    setSubject(nextList[0]?.name || "");
-    setTopic("Full Syllabus");
-  };
-
-  const handleSubjectChange = (nextSubject) => {
-    setSubject(nextSubject);
+  const handleSelectSubjectKey = (key) => {
+    setSelectedSubjectKey(key);
+    const [nextLevel, ...nameParts] = String(key).split("::");
+    const nextSubject = nameParts.join("::");
+    if (nextLevel) setLevel(nextLevel);
+    if (nextSubject) setSubject(nextSubject);
     setTopic("Full Syllabus");
   };
 
@@ -142,6 +144,8 @@ function PreGcePage() {
           question: q.question_text,
           studentAnswer: answers[q.id] || "",
           maxMarks: q.marks || 5,
+          expectedAnswer: q.modelAnswer || "",
+          expectedKeyPoints: Array.isArray(q.keyPoints) ? q.keyPoints : [],
         }));
         const marked = await backendRequest("/api/exam/mark-answers", {
           method: "POST",
@@ -298,136 +302,138 @@ function PreGcePage() {
         {phase === "setup" && (
           <form className="pe-card" onSubmit={handleStartSimulation}>
             <div className="pe-section-head">
-              <h2>Configure GCE Simulation</h2>
-              <div className="pe-level-pills">
-                {ACADEMIC_LEVELS.map((lvl) => (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    className={`pe-level-pill${level === lvl.id ? " active" : ""}`}
-                    onClick={() => handleLevelChange(lvl.id)}
-                  >
-                    {lvl.short}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pe-format-grid">
-              <button
-                type="button"
-                className={`pe-format-card${paperType === "paper1" ? " active" : ""}`}
-                onClick={() => handlePaperTypeChange("paper1")}
-              >
-                <strong>Paper 1 · Multiple Choice (MCQ)</strong>
-                <span>Timed GCE objective questions drawn from our trained ML corpus</span>
-              </button>
-              <button
-                type="button"
-                className={`pe-format-card${paperType === "paper2" ? " active" : ""}`}
-                onClick={() => handlePaperTypeChange("paper2")}
-              >
-                <strong>Paper 2 · Structured / Essay</strong>
-                <span>Written structured exam questions with automatic examiner marking</span>
-              </button>
-              <button
-                type="button"
-                className={`pe-format-card${paperType === "paper3" ? " active" : ""}`}
-                onClick={() => handlePaperTypeChange("paper3")}
-              >
-                <strong>Paper 3 · Practical / Applied</strong>
-                <span>Lab practicals, coding tasks, financial case studies, or critical analysis</span>
-              </button>
+              <h2>Select Your Subject</h2>
             </div>
 
             <div className="pe-form-grid">
-              <label className="pe-field">
-                <span>GCE Stream</span>
-                <select value={stream} onChange={(e) => handleStreamChange(e.target.value)}>
-                  {GCE_STREAMS.map((st) => (
-                    <option key={st.id} value={st.id}>{st.label}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="pe-field">
-                <span>Subject ({levelSubjects.length})</span>
-                <input
-                  type="text"
-                  list="gce-subjects"
-                  value={subject}
-                  onChange={(e) => handleSubjectChange(e.target.value)}
-                  required
-                />
-                <datalist id="gce-subjects">
-                  {levelSubjects.map((s) => (
-                    <option key={s.id} value={s.name}>{s.code} · {s.stream}</option>
-                  ))}
-                </datalist>
-              </label>
-
-              <label className="pe-field">
-                <span>Syllabus Scope</span>
-                <input
-                  type="text"
-                  list="gce-topics"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="Full Syllabus or pick a topic"
-                />
-                <datalist id="gce-topics">
-                  <option value="Full Syllabus" />
-                  {availableTopics.map((t) => (
-                    <option key={t.id} value={t.title} />
-                  ))}
-                </datalist>
-              </label>
-
-              <label className="pe-field">
-                <span>Questions</span>
-                <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
-                  {paperType === "paper1" ? (
-                    <>
-                      <option value={5}>5 Questions (Quick Drill)</option>
-                      <option value={10}>10 Questions (Mini Paper)</option>
-                      <option value={15}>15 Questions (Standard)</option>
-                      <option value={20}>20 Questions (Full Mock)</option>
-                    </>
-                  ) : paperType === "paper3" ? (
-                    <>
-                      <option value={2}>2 Practical / Case Tasks</option>
-                      <option value={3}>3 Practical / Case Tasks</option>
-                      <option value={4}>4 Practical / Case Tasks</option>
-                    </>
-                  ) : (
-                    <>
-                      <option value={3}>3 Structured Questions</option>
-                      <option value={4}>4 Structured Questions</option>
-                      <option value={5}>5 Structured Questions</option>
-                    </>
-                  )}
-                </select>
-              </label>
-
-              <label className="pe-field">
-                <span>Timer</span>
+              <label className="pe-field" style={{ gridColumn: "1 / -1" }}>
+                <span>GCE Subject</span>
                 <select
-                  value={durationMinutes}
-                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                  value={selectedSubjectKey}
+                  onChange={(e) => handleSelectSubjectKey(e.target.value)}
+                  required
                 >
-                  <option value={10}>10 Minutes</option>
-                  <option value={20}>20 Minutes</option>
-                  <option value={30}>30 Minutes</option>
-                  <option value={45}>45 Minutes</option>
-                  <option value={60}>60 Minutes</option>
-                  <option value={0}>Untimed Practice</option>
+                  {ACADEMIC_LEVELS.map((lvl) => (
+                    <optgroup key={lvl.id} label={lvl.label}>
+                      {allGceSubjects
+                        .filter((s) => s.level === lvl.id)
+                        .map((s) => (
+                          <option key={s.id} value={`${s.level}::${s.name}`}>
+                            {s.name} ({s.code} · {s.level} · {s.stream})
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
             </div>
 
+            <details style={{ marginTop: "6px" }}>
+              <summary
+                style={{
+                  cursor: "pointer",
+                  fontSize: "0.86rem",
+                  fontWeight: 600,
+                  color: "#475569",
+                  userSelect: "none",
+                }}
+              >
+                Optional: Customize Paper Type, Topic or Timer ({paperType.toUpperCase()} · {count} questions)
+              </summary>
+
+              <div style={{ marginTop: "14px", display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div className="pe-format-grid">
+                  <button
+                    type="button"
+                    className={`pe-format-card${paperType === "paper1" ? " active" : ""}`}
+                    onClick={() => handlePaperTypeChange("paper1")}
+                  >
+                    <strong>Paper 1 · Multiple Choice (MCQ)</strong>
+                    <span>Timed GCE objective questions</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`pe-format-card${paperType === "paper2" ? " active" : ""}`}
+                    onClick={() => handlePaperTypeChange("paper2")}
+                  >
+                    <strong>Paper 2 · Structured / Essay</strong>
+                    <span>Written questions with full model answers</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`pe-format-card${paperType === "paper3" ? " active" : ""}`}
+                    onClick={() => handlePaperTypeChange("paper3")}
+                  >
+                    <strong>Paper 3 · Practical / Applied</strong>
+                    <span>Lab practicals, case studies, or critical analysis</span>
+                  </button>
+                </div>
+
+                <div className="pe-form-grid">
+                  <label className="pe-field">
+                    <span>Syllabus Scope</span>
+                    <input
+                      type="text"
+                      list="gce-topics"
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      placeholder="Full Syllabus or pick a topic"
+                    />
+                    <datalist id="gce-topics">
+                      <option value="Full Syllabus" />
+                      {availableTopics.map((t) => (
+                        <option key={t.id} value={t.title} />
+                      ))}
+                    </datalist>
+                  </label>
+
+                  <label className="pe-field">
+                    <span>Questions</span>
+                    <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
+                      {paperType === "paper1" ? (
+                        <>
+                          <option value={5}>5 Questions (Quick Drill)</option>
+                          <option value={10}>10 Questions (Mini Paper)</option>
+                          <option value={15}>15 Questions (Standard)</option>
+                          <option value={20}>20 Questions (Full Mock)</option>
+                        </>
+                      ) : paperType === "paper3" ? (
+                        <>
+                          <option value={2}>2 Practical / Case Tasks</option>
+                          <option value={3}>3 Practical / Case Tasks</option>
+                          <option value={4}>4 Practical / Case Tasks</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value={3}>3 Structured Questions</option>
+                          <option value={4}>4 Structured Questions</option>
+                          <option value={5}>5 Structured Questions</option>
+                        </>
+                      )}
+                    </select>
+                  </label>
+
+                  <label className="pe-field">
+                    <span>Timer</span>
+                    <select
+                      value={durationMinutes}
+                      onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                    >
+                      <option value={10}>10 Minutes</option>
+                      <option value={20}>20 Minutes</option>
+                      <option value={30}>30 Minutes</option>
+                      <option value={45}>45 Minutes</option>
+                      <option value={60}>60 Minutes</option>
+                      <option value={0}>Untimed Practice</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </details>
+
             <div className="pe-form-actions">
               <button type="submit" className="pe-primary-btn" disabled={loading}>
-                {loading ? "Generating GCE Paper…" : "✦ Launch Real-Time GCE Simulation"}
+                {loading ? "Generating GCE Paper…" : `✦ Generate ${subject} GCE Paper`}
               </button>
             </div>
           </form>
@@ -868,11 +874,9 @@ function PreGcePage() {
                       <p className="pe-review-line">
                         <strong>Your answer:</strong> {item.selected || "Unanswered"}
                       </p>
-                      {!item.isCorrect && (
-                        <p className="pe-review-line correct-text">
-                          <strong>Correct answer:</strong> {item.correctAnswer}
-                        </p>
-                      )}
+                      <p className="pe-review-line correct-text">
+                        <strong>Correct answer:</strong> {item.correctAnswer}
+                      </p>
                       {item.explanation && (
                         <div className="pe-tip-box">
                           <strong>Explanation:</strong> {item.explanation}

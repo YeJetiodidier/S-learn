@@ -1,4 +1,7 @@
 import express from "express";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import 'dotenv/config';
 import cors from "cors";
 import connectDB, { pool } from "./config/db.js";
@@ -7,6 +10,11 @@ import blobUploadRoutes from "./routes/blobUpload.js";
 import examRoutes from "./routes/exam.js";
 import { getMLRuntimeStatus } from "./services/mlExamService.js";
 import { isDatabaseUnavailable } from "./utils/databaseErrors.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const documentsDir = path.resolve(
+  process.env.DOCUMENTS_DIR || path.resolve(__dirname, "../../../documents"),
+);
 
 const PORT = process.env.PORT || 5000;
 const app = express();
@@ -36,6 +44,20 @@ app.use(express.json());
 app.use("/api/data", appDataRoutes);
 app.use("/api/blob-upload", blobUploadRoutes);
 app.use("/api/exam", examRoutes);
+
+if (fs.existsSync(documentsDir)) {
+  app.use(
+    "/documents",
+    (req, res, next) => {
+      if (req.query.download === "1") {
+        const fileName = path.basename(decodeURIComponent(req.path || "paper.pdf"));
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName.replace(/"/g, "")}"`);
+      }
+      next();
+    },
+    express.static(documentsDir),
+  );
+}
 
 app.get(["/", "/api"], (req, res) => {
   res.send("server is running");

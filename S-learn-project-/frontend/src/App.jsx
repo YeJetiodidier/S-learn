@@ -46,6 +46,7 @@ function App() {
         <Route path="/loading" element={<LoadingScreen />} />
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/schedule" element={<RequireAuth><Schedule /></RequireAuth>} />
+        <Route path="/gce-papers" element={<RequireAuth><SmartSubjects /></RequireAuth>} />
         <Route path="/smartsubjects" element={<RequireAuth><SmartSubjects /></RequireAuth>} />
         <Route path="/sciencelab" element={<RequireAuth><ScienceLab /></RequireAuth>} />
         <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />

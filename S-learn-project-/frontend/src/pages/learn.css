@@ -1394,3 +1394,86 @@
 [data-theme="dark"] .lrn-comparison-table td:first-child {
   color: #f1f5f9;
 }
+
+.lrn-print-only {
+  display: none;
+}
+
+/* ── Print ONLY Study Notes (hide sidebar, controls, assistant, and footers) ── */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  .db-sidebar,
+  .db-sidebar-toggle,
+  .db-sidebar-backdrop,
+  .lrn-top-bar,
+  .lrn-no-print,
+  .lrn-ml-assistant,
+  .lrn-next-actions,
+  .lrn-reveal-btn,
+  .status-banner,
+  .install-guide-overlay {
+    display: none !important;
+  }
+
+  .lrn-print-only {
+    display: block !important;
+  }
+
+  html,
+  body,
+  .db-layout,
+  .db-main,
+  .lrn-main,
+  .lrn-reader-wrap {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+  }
+
+  .lrn-notes-article {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .lrn-notes-title,
+  .lrn-block-heading,
+  .lrn-lesson-section h3,
+  .lrn-diagram-title,
+  .lrn-check-q,
+  .lrn-comparison-table td:first-child {
+    color: #0f172a !important;
+  }
+
+  .lrn-notes-overview,
+  .lrn-lesson-prose,
+  .lrn-lesson-bullets,
+  .lrn-def-card p,
+  .lrn-comparison-table td,
+  .lrn-diagram-caption {
+    color: #1e293b !important;
+  }
+
+  .lrn-def-card,
+  .lrn-lesson-section,
+  .lrn-diagram-card,
+  .lrn-table-wrap,
+  .lrn-tips-card,
+  .lrn-check-card,
+  .lrn-example-box {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+  }
+}

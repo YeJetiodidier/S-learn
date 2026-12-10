@@ -1,7 +1,104 @@
 import { randomUUID } from "crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { pool } from "../config/db.js";
 import { verifyFirebaseIdToken } from "../config/firebaseAdmin.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DOCUMENTS_DIR = path.resolve(
+  process.env.DOCUMENTS_DIR || path.resolve(__dirname, "../../../../documents"),
+);
+
+const describeLocalPdf = (absPath, rootDir) => {
+  const rel = path.relative(rootDir, absPath).replace(/\\/g, "/");
+  const filename = path.basename(absPath, ".pdf");
+  const ctx = `${filename} ${rel}`.toLowerCase();
+  const year = ctx.match(/(?:19|20)\d{2}/)?.[0] || "2024";
+  const level = /\b(al|a-level|advanced|07\d{2})\b/.test(ctx)
+    ? "A-Level"
+    : /\b(ol|o-level|ordinary|05\d{2})\b/.test(ctx)
+      ? "O-Level"
+      : "O-Level";
+  const subject = /chemistry/.test(ctx)
+    ? "Chemistry"
+    : /pmaths|pure\s*math/.test(ctx)
+      ? "Pure Mathematics with Mechanics"
+      : /physics/.test(ctx)
+        ? "Physics"
+        : /geography/.test(ctx)
+          ? "Geography"
+          : /logic/.test(ctx)
+            ? "Logic"
+            : /english/.test(ctx)
+              ? "English Language"
+              : /biology/.test(ctx)
+                ? "Biology"
+                : /math/.test(ctx)
+                  ? "Mathematics"
+                  : /accounting/.test(ctx)
+                    ? "Accounting"
+                    : /economics/.test(ctx)
+                      ? "Economics"
+                      : /cinematic/.test(ctx)
+                        ? "Literature in English"
+                        : "GCE General";
+
+  const cleanPaperName = filename
+    .replace(/[-_]+/g, " ")
+    .replace(/\bcopy\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const encodedPath = rel
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+
+  return {
+    id: `local-gce-${rel.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()}`,
+    level,
+    specialty: "",
+    subject,
+    paper_name: cleanPaperName || filename,
+    year,
+    link: `/documents/${encodedPath}`,
+    status: "approved",
+    submittedBy: null,
+    approvedBy: null,
+    createdAt: null,
+    approvedAt: null,
+  };
+};
+
+const loadLocalGcePapers = async () => {
+  const results = [];
+  const walk = async (dir) => {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        // Skip legacy upload temp duplicates inside documents/papers/
+        if (entry.name.toLowerCase() === "papers") continue;
+        await walk(full);
+      } else if (
+        entry.isFile() &&
+        entry.name.toLowerCase().endsWith(".pdf") &&
+        !/dummy/i.test(entry.name)
+      ) {
+        results.push(describeLocalPdf(full, DOCUMENTS_DIR));
+      }
+    }
+  };
+  await walk(DOCUMENTS_DIR);
+  return results.sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
+};
 
 const router = express.Router();
 
@@ -331,7 +428,25 @@ router.get("/papers", async (_req, res, next) => {
       `SELECT ${paperProjection} FROM papers WHERE status = 'approved'
        ORDER BY year DESC, created_at DESC`,
     );
-    res.json(result.rows);
+    const dbRows = result.rows || [];
+    const localRows = await loadLocalGcePapers();
+    const seen = new Set(
+      dbRows.map((p) =>
+        `${String(p.subject || "").toLowerCase()}::${String(p.paper_name || "").toLowerCase()}::${String(p.year || "")}`,
+      ),
+    );
+    const merged = [...dbRows];
+    for (const item of localRows) {
+      const key = `${item.subject.toLowerCase()}::${item.paper_name.toLowerCase()}::${item.year}`;
+      const sameFile = dbRows.some(
+        (r) => r.link && decodeURIComponent(r.link).toLowerCase().includes(path.basename(decodeURIComponent(item.link)).toLowerCase()),
+      );
+      if (!seen.has(key) && !sameFile) {
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    res.json(merged);
   } catch (error) {
     next(error);
   }
@@ -369,9 +484,9 @@ router.post("/papers", async (req, res, next) => {
         category: "paper",
         title: `New paper added: ${created.subject || "Past Paper"}`,
         message: details
-          ? `${details} is now available in Smart Subjects.`
-          : "A new past paper is now available in Smart Subjects.",
-        link: `/smartsubjects${created.subject ? `?subject=${encodeURIComponent(created.subject)}` : ""}`,
+          ? `${details} is now available in GCE Papers.`
+          : "A new past paper is now available in GCE Papers.",
+        link: `/gce-papers${created.subject ? `?subject=${encodeURIComponent(created.subject)}` : ""}`,
         createdBy: req.user.uid,
       });
     }
@@ -399,9 +514,9 @@ router.patch("/papers/:id/approve", requireAdmin, async (req, res, next) => {
       category: "paper",
       title: `New paper available: ${approved.subject || "Past Paper"}`,
       message: details
-        ? `${details} was approved and added to Smart Subjects.`
-        : "A newly approved past paper is now available in Smart Subjects.",
-      link: `/smartsubjects${approved.subject ? `?subject=${encodeURIComponent(approved.subject)}` : ""}`,
+        ? `${details} was approved and added to GCE Papers.`
+        : "A newly approved past paper is now available in GCE Papers.",
+      link: `/gce-papers${approved.subject ? `?subject=${encodeURIComponent(approved.subject)}` : ""}`,
       createdBy: req.user.uid,
     });
     if (approved.submittedBy && approved.submittedBy !== req.user.uid) {
@@ -409,8 +524,8 @@ router.patch("/papers/:id/approve", requireAdmin, async (req, res, next) => {
         userId: approved.submittedBy,
         category: "paper",
         title: "Your paper submission was approved",
-        message: `${approved.subject || "Your paper"}${approved.paper_name ? ` — ${approved.paper_name}` : ""} is now live in Smart Subjects.`,
-        link: `/smartsubjects${approved.subject ? `?subject=${encodeURIComponent(approved.subject)}` : ""}`,
+        message: `${approved.subject || "Your paper"}${approved.paper_name ? ` — ${approved.paper_name}` : ""} is now live in GCE Papers.`,
+        link: `/gce-papers${approved.subject ? `?subject=${encodeURIComponent(approved.subject)}` : ""}`,
         createdBy: req.user.uid,
       });
     }

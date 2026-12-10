@@ -330,14 +330,14 @@ function Dashboard() {
       },
       {
         id: "smartsubjects",
-        title: "Smart Subjects",
+        title: "GCE Papers",
         desc:
           papers.length > 0
-            ? `${papers.length} approved past paper${papers.length === 1 ? "" : "s"}`
-            : "Papers & Specialities",
+            ? `${papers.length} GCE past paper${papers.length === 1 ? "" : "s"}`
+            : "Official GCE Past Papers",
         img: "/books_card.png",
         gradient: "linear-gradient(135deg, #4f46e5, #ec4899)",
-        action: "/smartsubjects",
+        action: "/gce-papers",
       },
       {
         id: "schedule",
@@ -428,7 +428,7 @@ function Dashboard() {
           sub: [paper.level, paper.year].filter(Boolean).join(" • "),
           onSelect: () =>
             navigate(
-              `/smartsubjects?subject=${encodeURIComponent(paper.subject || "")}&search=${encodeURIComponent(paper.paper_name || "")}`,
+              `/gce-papers?subject=${encodeURIComponent(paper.subject || "")}&search=${encodeURIComponent(paper.paper_name || "")}`,
             ),
         });
       }
@@ -502,9 +502,9 @@ function Dashboard() {
         id: "pending-papers",
         icon: "⏳",
         title: `${pendingCounts.papers} pending paper approval${pendingCounts.papers === 1 ? "" : "s"}`,
-        sub: "Review submissions in Smart Subjects",
+        sub: "Review submissions in GCE Papers",
         isRead: false,
-        onClick: () => navigate("/smartsubjects"),
+        onClick: () => navigate("/gce-papers"),
       });
     }
     if (pendingCounts.videos > 0) {
@@ -594,13 +594,13 @@ function Dashboard() {
 
     dynamicItems.push({
       key: "browse-papers",
-      icon: "📚",
-      label: "Past Papers",
+      icon: "📄",
+      label: "GCE Papers",
       sub:
         papers.length > 0
           ? `${papers.length} papers ready to view`
-          : "Explore Smart Subjects",
-      onClick: () => navigate("/smartsubjects"),
+          : "Browse GCE Past Papers",
+      onClick: () => navigate("/gce-papers"),
     });
 
     dynamicItems.push({

@@ -78,6 +78,7 @@ export const buildConcreteFallbackNotes = ({
   concepts = [],
   objectives = [],
   mlRelatedQuestions = [],
+  mlRelatedNotes = [],
   mlKeywords = [],
 }) => {
   const curated = matchCuratedTopic(topicTitle, concepts);
@@ -102,28 +103,38 @@ export const buildConcreteFallbackNotes = ({
     };
   }
 
-  // Synthesize concrete factual notes directly from the real retrieved ML exam corpus items.
+  // Synthesize rich factual notes from the trained ML knowledge bank (Wikipedia + ScienceQA + SciQ + GCE Library) & exam corpus.
   const cleanConcepts = (Array.isArray(concepts) ? concepts : []).filter(Boolean);
   const cleanObjectives = (Array.isArray(objectives) ? objectives : []).filter(Boolean);
   const items = Array.isArray(mlRelatedQuestions) ? mlRelatedQuestions : [];
+  const notePassages = Array.isArray(mlRelatedNotes) ? mlRelatedNotes : [];
 
-  const factualPoints = items
-    .map((item) => {
+  const factualPoints = [
+    ...notePassages.map((n) => String(n.content || "").trim()),
+    ...items.map((item) => {
       const support = String(item.explanation || "").trim();
       if (support.length > 35) return support;
       return `${item.question_text} — Key result: ${item.answer}.`;
-    })
-    .filter(Boolean);
+    }),
+  ].filter(Boolean);
 
   const overview =
     factualPoints[0] ||
-    `${topicTitle} is a foundational unit in ${level} ${subject}${moduleTitle ? ` (${moduleTitle})` : ""}, covering ${
-      cleanConcepts.length ? cleanConcepts.join(", ") : `core principles and applications of ${topicTitle}`
+    `${topicTitle} is a foundational unit in ${level} ${subject}${moduleTitle ? ` (${moduleTitle})` : ""}, covering ${cleanConcepts.length ? cleanConcepts.join(", ") : `core principles and applications of ${topicTitle}`
     }.`;
 
   const keyDefinitions = [];
-  if (items.length > 0) {
-    items.slice(0, 4).forEach((item, idx) => {
+  if (notePassages.length > 0) {
+    notePassages.slice(0, 4).forEach((passage) => {
+      const sentences = String(passage.content || "").split(/(?<=[.!?])\s+/).filter(Boolean);
+      keyDefinitions.push({
+        term: String(passage.title || passage.topic || topicTitle).slice(0, 56),
+        definition: sentences.slice(0, 2).join(" ") || passage.content.slice(0, 240),
+      });
+    });
+  }
+  if (keyDefinitions.length < 4 && items.length > 0) {
+    items.slice(0, 4 - keyDefinitions.length).forEach((item, idx) => {
       const term =
         cleanConcepts[idx]
           ? cleanConcepts[idx].charAt(0).toUpperCase() + cleanConcepts[idx].slice(1)
@@ -133,7 +144,8 @@ export const buildConcreteFallbackNotes = ({
         : `Answer to "${item.question_text}": ${item.answer}.`;
       keyDefinitions.push({ term, definition: defText });
     });
-  } else {
+  }
+  if (keyDefinitions.length === 0) {
     (cleanConcepts.length ? cleanConcepts : [topicTitle]).forEach((concept) => {
       keyDefinitions.push({
         term: concept.charAt(0).toUpperCase() + concept.slice(1),
@@ -143,7 +155,28 @@ export const buildConcreteFallbackNotes = ({
   }
 
   const sections = [];
-  if (items.length > 0) {
+  if (notePassages.length > 0) {
+    notePassages.slice(0, 4).forEach((passage, idx) => {
+      const heading = cleanObjectives[idx]
+        ? `${idx + 1}. ${cleanObjectives[idx]}`
+        : `${idx + 1}. ${passage.title || passage.topic || topicTitle}`;
+      const matchedItem = items[idx];
+      const sentences = String(passage.content || "").split(/(?<=[.!?])\s+/).filter(Boolean);
+      const bulletPoints = sentences.slice(1, 4).map((s) => s.trim()).filter((s) => s.length > 15);
+      sections.push({
+        heading,
+        content: passage.content,
+        bulletPoints: bulletPoints.length
+          ? bulletPoints
+          : [`Key domain area: ${passage.topic || topicTitle} (${passage.subject || subject}).`],
+        workedExample: matchedItem
+          ? `Applied Example:\nQuestion: ${matchedItem.question_text}\nSolution: ${matchedItem.answer}.${
+              matchedItem.explanation ? `\nReasoning: ${matchedItem.explanation}` : ""
+            }`
+          : "",
+      });
+    });
+  } else if (items.length > 0) {
     items.slice(0, 3).forEach((item, idx) => {
       const heading = cleanObjectives[idx]
         ? `${idx + 1}. ${cleanObjectives[idx]}`
@@ -161,9 +194,8 @@ export const buildConcreteFallbackNotes = ({
             ? [`Distinguished from incorrect alternatives such as: ${otherOptions.slice(0, 2).join("; ")}.`]
             : []),
         ],
-        workedExample: `Applied Example:\nQuestion: ${item.question_text}\nSolution: ${item.answer}.${
-          item.explanation ? `\nReasoning: ${item.explanation}` : ""
-        }`,
+        workedExample: `Applied Example:\nQuestion: ${item.question_text}\nSolution: ${item.answer}.${item.explanation ? `\nReasoning: ${item.explanation}` : ""
+          }`,
       });
     });
   } else {

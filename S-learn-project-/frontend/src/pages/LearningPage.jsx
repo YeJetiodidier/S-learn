@@ -234,15 +234,15 @@ function LearningPage() {
   const renderMlAssistantPanel = (contextSubject, contextTopic = "") => {
     const quickPrompts = contextTopic
       ? [
-          `Explain ${contextTopic} simply`,
-          `Common GCE exam questions on ${contextTopic}`,
-          `Key definitions to memorize for ${contextTopic}`,
-        ]
+        `Explain ${contextTopic} simply`,
+        `Common GCE exam questions on ${contextTopic}`,
+        `Key definitions to memorize for ${contextTopic}`,
+      ]
       : [
-          `Key exam concepts in ${contextSubject}`,
-          `How to score an A in ${level} ${contextSubject}`,
-          `Important definitions in ${contextSubject}`,
-        ];
+        `Key exam concepts in ${contextSubject}`,
+        `How to score an A in ${level} ${contextSubject}`,
+        `Important definitions in ${contextSubject}`,
+      ];
 
     return (
       <section className="lrn-ml-assistant">
@@ -362,7 +362,7 @@ function LearningPage() {
         {/* ── VIEW 3: GENERATED STUDY NOTES READER ── */}
         {activeNotes && activeTopicMeta ? (
           <div className="lrn-reader-wrap">
-            <div className="lrn-top-bar">
+            <div className="lrn-top-bar lrn-no-print">
               <button
                 type="button"
                 className="lrn-back-link"
@@ -519,15 +519,18 @@ function LearningPage() {
                           {shown ? (
                             <p className="lrn-check-a">{item.answer}</p>
                           ) : (
-                            <button
-                              type="button"
-                              className="lrn-reveal-btn"
-                              onClick={() =>
-                                setRevealedChecks((prev) => ({ ...prev, [idx]: true }))
-                              }
-                            >
-                              Reveal Answer
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                className="lrn-reveal-btn lrn-no-print"
+                                onClick={() =>
+                                  setRevealedChecks((prev) => ({ ...prev, [idx]: true }))
+                                }
+                              >
+                                Reveal Answer
+                              </button>
+                              <p className="lrn-check-a lrn-print-only">{item.answer}</p>
+                            </>
                           )}
                         </div>
                       );
@@ -537,7 +540,7 @@ function LearningPage() {
               )}
 
               {activeNotes.mlRelatedQuestions?.length > 0 && (
-                <section className="lrn-notes-block">
+                <section className="lrn-notes-block lrn-no-print">
                   <h2 className="lrn-block-heading">
                     🤖 Trained ML Model Practice Questions
                   </h2>
@@ -575,9 +578,11 @@ function LearningPage() {
                 </section>
               )}
 
-              {renderMlAssistantPanel(activeNotes.subject, activeNotes.topicTitle)}
+              <div className="lrn-no-print">
+                {renderMlAssistantPanel(activeNotes.subject, activeNotes.topicTitle)}
+              </div>
 
-              <footer className="lrn-next-actions">
+              <footer className="lrn-next-actions lrn-no-print">
                 <div>
                   <h3>Ready to test what you just learned?</h3>
                   <p>Launch a GCE Paper 1, Paper 2, Paper 3 simulation or fresh ML quiz on this topic.</p>

@@ -1,9 +1,13 @@
 // Unified Trained-ML + AI + structured fallback engine for S-Learn Exam Modes & Learning Notes.
 import { randomUUID } from "crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { generateExam } from "./examService.js";
 import {
   generateWithLocalML,
   assistWithLocalML,
+  solveQuestionWithML,
   getOfficialGceCode,
 } from "./mlExamService.js";
 import {
@@ -11,6 +15,15 @@ import {
   buildDirectQuestionExplanation,
   matchCuratedTopic,
 } from "./concreteNotesEngine.js";
+import {
+  extractTextFromPdfBuffer,
+  parseQuestionsFromPaperText,
+} from "../utils/pdfTextExtractor.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DOCUMENTS_DIR = path.resolve(
+  process.env.DOCUMENTS_DIR || path.resolve(__dirname, "../../../../documents"),
+);
 
 const parseJsonSafe = (raw) => {
   if (!raw) return null;
@@ -111,16 +124,28 @@ const callLLMJson = async ({ systemPrompt, userPrompt, imageDataUrl = null, maxT
   return null;
 };
 
-const extractReadableTextFromPdfBuffer = (buffer) => {
-  if (!buffer || !buffer.length) return "";
-  const latin = buffer.toString("latin1");
-  const matches = latin.match(/\(([^()\\]{4,200})\)/g) || [];
-  const extracted = matches
-    .map((m) => m.slice(1, -1).replace(/[^\x20-\x7E]/g, " ").trim())
-    .filter((s) => /[a-zA-Z]{3,}/.test(s))
-    .slice(0, 120)
-    .join(" ");
-  return extracted.slice(0, 6000);
+const loadBufferFromPaperLink = async (paperLink) => {
+  const raw = String(paperLink || "").trim();
+  if (!raw) return null;
+  try {
+    const docMatch = raw.match(/\/documents\/(.+?)(?:\?.*)?$/i);
+    if (docMatch) {
+      const relPath = decodeURIComponent(docMatch[1]).replace(/^[/\\]+/, "");
+      const absPath = path.resolve(DOCUMENTS_DIR, relPath);
+      if (absPath.startsWith(DOCUMENTS_DIR)) {
+        return await fs.readFile(absPath);
+      }
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      const res = await fetch(raw);
+      if (res.ok) {
+        return Buffer.from(await res.arrayBuffer());
+      }
+    }
+  } catch (err) {
+    console.warn("Could not read saved paper for model answers:", err.message);
+  }
+  return null;
 };
 
 const enrichQuestionExplanations = async (questions, { level = "O-Level", subject = "" } = {}) => {
@@ -179,40 +204,54 @@ export const generateModelAnswers = async ({
   subject = "General",
   paperTitle = "",
   questionsText = "",
+  paperLink = "",
   file = null,
 }) => {
   let extractedText = String(questionsText || "").trim();
   let imageDataUrl = null;
   let uploadedName = file?.originalname || "";
 
+  let pdfBuffer = null;
   if (file?.buffer) {
     const mime = String(file.mimetype || "").toLowerCase();
     if (mime.startsWith("image/")) {
       imageDataUrl = `data:${mime};base64,${file.buffer.toString("base64")}`;
     } else if (mime.includes("text") || uploadedName.toLowerCase().endsWith(".txt")) {
       const textContent = file.buffer.toString("utf8").trim();
-      extractedText = [extractedText, textContent].filter(Boolean).join("\n\n").slice(0, 9000);
+      extractedText = [extractedText, textContent].filter(Boolean).join("\n\n").slice(0, 18000);
     } else if (mime.includes("pdf") || uploadedName.toLowerCase().endsWith(".pdf")) {
-      const pdfText = extractReadableTextFromPdfBuffer(file.buffer);
-      if (pdfText) {
-        extractedText = [extractedText, `Extracted PDF text (${uploadedName}):\n${pdfText}`]
-          .filter(Boolean)
-          .join("\n\n")
-          .slice(0, 9000);
-      }
+      pdfBuffer = file.buffer;
+    }
+  } else if (paperLink && !extractedText) {
+    pdfBuffer = await loadBufferFromPaperLink(paperLink);
+  }
+
+  if (pdfBuffer) {
+    const pdfText = await extractTextFromPdfBuffer(pdfBuffer);
+    if (pdfText) {
+      extractedText = [extractedText, pdfText].filter(Boolean).join("\n\n").slice(0, 18000);
     }
   }
 
+  // Stage every individual question from the uploaded paper or pasted text
+  const stagedQuestions = parseQuestionsFromPaperText(extractedText, { maxQuestions: 15 });
+
   const systemPrompt =
-    "You are a senior Cameroon GCE Chief Examiner. Produce crystal-clear, exam-standard model answers with mark allocations, marking scheme points, and concise examiner tips. Return strictly valid JSON.";
+    "You are a senior Cameroon GCE Chief Examiner. Stage every single question from the paper and produce concrete, real, exam-standard answers with exact facts, formulas, calculations, definitions, and marking scheme points. Never output generic advice or refer to 'the student'. Return strictly valid JSON.";
+
+  const stagedPromptBlock = stagedQuestions.length
+    ? stagedQuestions
+        .map((q) => `Q${q.questionNumber} [${q.marks} marks]: ${q.question}`)
+        .join("\n\n")
+    : extractedText;
 
   const userPrompt = `
-Generate exam-standard model answers for:
+Generate real, complete exam-standard model answers for every question below:
 - Level: ${level}
 - Subject: ${subject}
 - Paper Title: ${paperTitle || uploadedName || `${level} ${subject} Paper`}
-- Paper Content / Questions:
-${extractedText || (imageDataUrl ? "Read all questions shown in the attached exam paper image carefully." : `Create 4 representative ${level} ${subject} GCE exam questions and provide complete exam-standard model answers for ${paperTitle || subject}.`)}
+- Staged Questions / Paper Content:
+${stagedPromptBlock || (imageDataUrl ? "Extract and stage EVERY individual question shown in the attached exam paper image, then give the exact real answer for each one." : `Stage 4 representative ${level} ${subject} GCE exam questions and give complete real answers for ${paperTitle || subject}.`)}
 
 Return valid JSON in this exact shape:
 {
@@ -221,21 +260,22 @@ Return valid JSON in this exact shape:
   "items": [
     {
       "questionNumber": "1(a)",
-      "question": "Full question prompt",
+      "question": "Full staged question prompt",
       "marks": 5,
-      "modelAnswer": "Complete exam-standard solution formatted clearly in paragraphs or numbered steps",
+      "modelAnswer": "Complete real exam-standard solution with exact facts, workings, and final result",
       "markingPoints": ["1 mark for ...", "2 marks for ..."],
-      "examinerTip": "Practical advice on avoiding common mistakes"
+      "examinerTip": "Concise technical reminder"
     }
   ]
 }
 `.trim();
 
   try {
-    const ai = await callLLMJson({ systemPrompt, userPrompt, imageDataUrl, maxTokens: 3200 });
+    const ai = await callLLMJson({ systemPrompt, userPrompt, imageDataUrl, maxTokens: 3600 });
     if (ai && Array.isArray(ai.items) && ai.items.length > 0) {
       return {
         source: "ai",
+        stagedCount: ai.items.length,
         level,
         subject,
         paperTitle: paperTitle || uploadedName || `${level} ${subject}`,
@@ -255,44 +295,76 @@ Return valid JSON in this exact shape:
       };
     }
   } catch (err) {
-    console.warn("Model answers AI generation failed, using structured fallback:", err.message);
+    console.warn("Model answers AI generation failed, solving staged questions with trained ML model:", err.message);
   }
 
-  const lines = extractedText
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 10)
-    .slice(0, 5);
+  // Solve EVERY staged question using our trained Schema v3 ML Knowledge & Exam Bank (real factual answers!)
+  let questionsToSolve = stagedQuestions;
+  if (!questionsToSolve.length) {
+    const mlGenerated = await generateWithLocalML({
+      level,
+      subject,
+      topic: paperTitle || subject,
+      paperType: "paper2",
+      count: 4,
+    });
+    if (mlGenerated.length) {
+      const items = mlGenerated.map((q, idx) => ({
+        id: `ma-ml-${idx + 1}`,
+        questionNumber: `${idx + 1}`,
+        question: q.question_text,
+        marks: q.marks || 6,
+        modelAnswer: q.modelAnswer,
+        markingPoints: q.keyPoints || [],
+        examinerTip: `Topic focus: ${q.topicTag || subject}.`,
+      }));
+      return {
+        source: "ml",
+        stagedCount: items.length,
+        level,
+        subject,
+        paperTitle: paperTitle || uploadedName || `${level} ${subject}`,
+        paperSummary: `Staged ${items.length} ${level} ${subject} GCE questions with real model answers from the trained ML knowledge bank.`,
+        totalMarks: items.reduce((s, i) => s + i.marks, 0),
+        items,
+      };
+    }
+    questionsToSolve = [
+      {
+        questionNumber: "1",
+        question: `Explain the foundational principles of ${paperTitle || subject} at ${level}.`,
+        marks: 6,
+      },
+    ];
+  }
 
-  const fallbackQuestions = lines.length
-    ? lines
-    : [
-        `Define the core principles examined in ${paperTitle || subject} at ${level}.`,
-        `Explain two practical applications of ${subject} concepts tested in GCE examinations.`,
-        `Outline the standard step-by-step method used to solve structured problems in ${subject}.`,
-      ];
-
-  const items = fallbackQuestions.map((q, idx) => ({
-    id: `ma-fb-${idx + 1}`,
-    questionNumber: `${idx + 1}`,
-    question: q,
-    marks: 5,
-    modelAnswer: `State the precise ${level} ${subject} definition first, then develop two clearly separated analytical points supported with a relevant syllabus example or formula. Conclude by directly linking your explanation back to the command word in the question.`,
-    markingPoints: [
-      "1 mark for accurate syllabus definition using standard terminology",
-      "2 marks for two clearly developed explanation points",
-      "2 marks for correct application, diagram/formula, or worked illustration",
-    ],
-    examinerTip:
-      "Underline command words (Define, Explain, Compare, Calculate) and match the depth of your response to the marks allocated.",
-  }));
+  const items = [];
+  for (let idx = 0; idx < questionsToSolve.length; idx++) {
+    const sq = questionsToSolve[idx];
+    const solved = await solveQuestionWithML({
+      level,
+      subject,
+      topic: paperTitle || subject,
+      question: sq.question,
+    });
+    items.push({
+      id: `ma-ml-${idx + 1}`,
+      questionNumber: sq.questionNumber || `${idx + 1}`,
+      question: sq.question,
+      marks: sq.marks || 5,
+      modelAnswer: solved.answer,
+      markingPoints: solved.markingPoints,
+      examinerTip: solved.examinerTip,
+    });
+  }
 
   return {
-    source: "fallback",
+    source: "ml",
+    stagedCount: items.length,
     level,
     subject,
     paperTitle: paperTitle || uploadedName || `${level} ${subject}`,
-    paperSummary: `Structured exam-standard guide for ${level} ${subject}.`,
+    paperSummary: `Staged ${items.length} question${items.length === 1 ? "" : "s"} from ${uploadedName || paperTitle || subject} with real model answers from the trained ML model.`,
     totalMarks: items.reduce((s, i) => s + i.marks, 0),
     items,
   };
@@ -327,6 +399,8 @@ export const generateMarkingQuestions = async ({
         question: q.question_text,
         marks: q.marks || 6,
         hint: q.keyPoints?.[0] || "State the syllabus principle clearly and include a worked example.",
+        expectedAnswer: q.modelAnswer || "",
+        keyPoints: q.keyPoints || [],
       })),
     };
   }
@@ -405,6 +479,24 @@ const gradeFromPercentage = (pct) => {
   return "U";
 };
 
+const MARK_STOPWORDS = new Set([
+  "the", "and", "for", "that", "this", "with", "from", "into", "which", "where", "when", "what",
+  "have", "has", "had", "are", "was", "were", "will", "would", "could", "should", "about",
+  "their", "there", "these", "those", "been", "being", "also", "such", "than", "then", "more",
+  "most", "some", "only", "very", "each", "between", "through", "under", "over", "answer",
+  "direct", "question", "marks", "part", "example",
+]);
+
+const extractContentKeywords = (text) => {
+  const words =
+    String(text || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .match(/[a-z0-9]{3,}/g) || [];
+  return [...new Set(words.filter((w) => !MARK_STOPWORDS.has(w)))];
+};
+
 export const markStudentAnswers = async ({
   level = "O-Level",
   subject = "General",
@@ -413,12 +505,16 @@ export const markStudentAnswers = async ({
 }) => {
   const cleanEntries = (Array.isArray(entries) ? entries : [])
     .filter((e) => e && String(e.question || "").trim())
-    .slice(0, 10)
+    .slice(0, 12)
     .map((e, idx) => ({
       id: e.id || `ans-${idx + 1}`,
       question: String(e.question).trim(),
       studentAnswer: String(e.studentAnswer || "").trim(),
       maxMarks: Math.min(25, Math.max(1, Number(e.maxMarks) || 5)),
+      expectedAnswer: String(e.expectedAnswer || e.modelAnswer || "").trim(),
+      expectedKeyPoints: Array.isArray(e.expectedKeyPoints || e.keyPoints)
+        ? (e.expectedKeyPoints || e.keyPoints).map(String)
+        : [],
     }));
 
   if (!cleanEntries.length) {
@@ -426,42 +522,66 @@ export const markStudentAnswers = async ({
   }
 
   const systemPrompt =
-    "You are a fair, thorough Cameroon GCE Examiner. Grade each student answer strictly against official exam standards, award partial credit fairly, identify exact missing marking points, and write an exam-standard model answer. Return strictly valid JSON.";
+    "You are a thorough Cameroon GCE Chief Examiner. Grade each submitted answer fairly against official exam standards, show exact marks awarded, identify missing concepts, and ALWAYS provide the complete real correct answer with exact facts, definitions, formulas, and workings. Never refer to 'the student' in third person and never replace a real answer with generic study advice. Return strictly valid JSON.";
 
   const userPrompt = `
-Mark the following ${level} ${subject} (${topic}) student responses:
-${JSON.stringify(cleanEntries, null, 2)}
+Mark the following ${level} ${subject} (${topic}) examination responses and supply the exact real correct answer for every question:
+${JSON.stringify(
+  cleanEntries.map(({ id, question, studentAnswer, maxMarks, expectedAnswer }) => ({
+    id,
+    question,
+    submittedAnswer: studentAnswer,
+    maxMarks,
+    ...(expectedAnswer ? { referenceAnswer: expectedAnswer } : {}),
+  })),
+  null,
+  2,
+)}
 
 Return valid JSON in this exact shape:
 {
-  "overallSummary": "Concise encouraging performance analysis highlighting key strengths and next revision focus",
-  "studyRecommendations": ["Specific actionable revision tip 1", "Specific tip 2", "Specific tip 3"],
+  "overallSummary": "Concise performance summary highlighting strengths and next focus areas",
+  "studyRecommendations": ["Specific revision focus 1", "Specific revision focus 2"],
   "evaluations": [
     {
       "id": "matching entry id",
       "score": 3,
       "maxMarks": 5,
-      "verdict": "Good attempt",
-      "strengths": ["Point the student got right"],
-      "missingPoints": ["Key marking point missing or inaccurate"],
-      "feedback": "Clear examiner explanation of why this score was awarded",
-      "modelAnswer": "Concise full-marks exam-standard answer"
+      "verdict": "Good Attempt",
+      "strengths": ["Accurate point included"],
+      "missingPoints": ["Key concept or calculation missing"],
+      "feedback": "Direct explanation of the marks awarded",
+      "modelAnswer": "Complete, real full-marks answer to this exact question"
     }
   ]
 }
 `.trim();
 
   try {
-    const ai = await callLLMJson({ systemPrompt, userPrompt, maxTokens: 3200 });
+    const ai = await callLLMJson({ systemPrompt, userPrompt, maxTokens: 3600 });
     if (ai && Array.isArray(ai.evaluations) && ai.evaluations.length > 0) {
-      const evaluations = cleanEntries.map((entry, idx) => {
+      const evaluations = [];
+      for (let idx = 0; idx < cleanEntries.length; idx++) {
+        const entry = cleanEntries[idx];
         const matched =
           ai.evaluations.find((ev) => String(ev.id) === String(entry.id)) ||
           ai.evaluations[idx] ||
           {};
         const maxMarks = entry.maxMarks;
         const score = Math.min(maxMarks, Math.max(0, Math.round(Number(matched.score) || 0)));
-        return {
+        let modelAnswer = String(matched.modelAnswer || "").trim();
+        if (!modelAnswer) {
+          const solved = await solveQuestionWithML({
+            level,
+            subject,
+            topic,
+            question: entry.question,
+            expectedAnswer: entry.expectedAnswer,
+            expectedKeyPoints: entry.expectedKeyPoints,
+          });
+          modelAnswer = solved.answer;
+        }
+        evaluations.push({
           id: entry.id,
           question: entry.question,
           studentAnswer: entry.studentAnswer,
@@ -475,9 +595,9 @@ Return valid JSON in this exact shape:
             ? matched.missingPoints.map(String)
             : [],
           feedback: String(matched.feedback || ""),
-          modelAnswer: String(matched.modelAnswer || ""),
-        };
-      });
+          modelAnswer,
+        });
+      }
 
       const totalScore = evaluations.reduce((s, e) => s + e.score, 0);
       const totalMax = evaluations.reduce((s, e) => s + e.maxMarks, 0);
@@ -493,7 +613,7 @@ Return valid JSON in this exact shape:
         percentage,
         grade: gradeFromPercentage(percentage),
         overallSummary: String(
-          ai.overallSummary || `You scored ${totalScore}/${totalMax} (${percentage}%).`,
+          ai.overallSummary || `Scored ${totalScore}/${totalMax} (${percentage}%).`,
         ),
         studyRecommendations: Array.isArray(ai.studyRecommendations)
           ? ai.studyRecommendations.map(String)
@@ -502,48 +622,96 @@ Return valid JSON in this exact shape:
       };
     }
   } catch (err) {
-    console.warn("AI answer marking failed, using structured heuristic fallback:", err.message);
+    console.warn("AI answer marking failed, using trained ML semantic marker:", err.message);
   }
 
-  // Deterministic heuristic fallback if external LLM is unavailable.
-  const evaluations = cleanEntries.map((entry) => {
-    const words = entry.studentAnswer.split(/\s+/).filter(Boolean);
-    const wordCount = words.length;
-    const ratio =
-      wordCount === 0 ? 0 : wordCount < 8 ? 0.3 : wordCount < 20 ? 0.55 : wordCount < 40 ? 0.75 : 0.85;
-    const score = Math.min(entry.maxMarks, Math.round(entry.maxMarks * ratio));
-    return {
+  // Trained ML Semantic Marker: retrieves the REAL correct answer from the Schema v3 Knowledge & Question Bank
+  // and scores the submitted response against its actual concepts & marking points.
+  const evaluations = [];
+  for (const entry of cleanEntries) {
+    const solved = await solveQuestionWithML({
+      level,
+      subject,
+      topic,
+      question: entry.question,
+      expectedAnswer: entry.expectedAnswer,
+      expectedKeyPoints: entry.expectedKeyPoints,
+    });
+
+    const realModelAnswer = solved.answer;
+    const submittedText = entry.studentAnswer;
+    const submittedWords = submittedText.split(/\s+/).filter(Boolean);
+
+    if (!submittedWords.length) {
+      evaluations.push({
+        id: entry.id,
+        question: entry.question,
+        studentAnswer: "",
+        score: 0,
+        maxMarks: entry.maxMarks,
+        verdict: "Unanswered",
+        strengths: [],
+        missingPoints: solved.markingPoints,
+        feedback: `0/${entry.maxMarks} marks awarded because no answer was submitted. Compare with the complete correct answer below.`,
+        modelAnswer: realModelAnswer,
+      });
+      continue;
+    }
+
+    const answerKeywords = extractContentKeywords(submittedText);
+    const refKeywords = extractContentKeywords(`${realModelAnswer} ${solved.markingPoints.join(" ")}`);
+    const refSet = new Set(refKeywords);
+    const matchedTerms = answerKeywords.filter((w) => refSet.has(w));
+    const missingTerms = refKeywords.filter((w) => !answerKeywords.includes(w));
+
+    // Semantic coverage ratio + depth factor
+    const coverage = refKeywords.length
+      ? Math.min(1, matchedTerms.length / Math.min(refKeywords.length, 14))
+      : 0.4;
+    const depthBonus = Math.min(0.25, submittedWords.length / 80);
+    const combinedRatio = Math.min(0.95, coverage * 0.8 + depthBonus);
+    const score = Math.min(
+      entry.maxMarks,
+      Math.max(matchedTerms.length > 0 ? 1 : 0, Math.round(entry.maxMarks * combinedRatio)),
+    );
+
+    const pctItem = score / entry.maxMarks;
+    const verdict =
+      pctItem >= 0.8 ? "Excellent" : pctItem >= 0.6 ? "Good Attempt" : pctItem >= 0.35 ? "Partial Credit" : "Needs Work";
+
+    const strengths = matchedTerms.length
+      ? [`Included key concepts: ${matchedTerms.slice(0, 6).join(", ")}.`]
+      : ["Submitted a structured response addressing the prompt."];
+
+    const missingPoints =
+      pctItem >= 0.85
+        ? []
+        : solved.markingPoints.length
+          ? solved.markingPoints.slice(0, 3)
+          : missingTerms.length
+            ? [`Key missing concepts: ${missingTerms.slice(0, 5).join(", ")}.`]
+            : [];
+
+    evaluations.push({
       id: entry.id,
       question: entry.question,
-      studentAnswer: entry.studentAnswer,
+      studentAnswer: submittedText,
       score,
       maxMarks: entry.maxMarks,
-      verdict: wordCount === 0 ? "Unanswered" : score / entry.maxMarks >= 0.7 ? "Good Attempt" : "Partial Credit",
-      strengths:
-        wordCount > 0
-          ? ["Attempted the question using relevant written structure."]
-          : [],
-      missingPoints:
-        wordCount === 0
-          ? ["No answer was submitted for this question."]
-          : [
-              "Include precise syllabus definitions and explicit worked examples to secure full marks.",
-              "Structure separate marking points clearly to match the mark allocation.",
-            ],
-      feedback:
-        wordCount === 0
-          ? "Always attempt every part of a GCE question—partial credit is awarded for correct definitions and working."
-          : `Awarded ${score}/${entry.maxMarks}. Expand key technical terms in ${subject} and link directly to the question's command word.`,
-      modelAnswer: `A full-marks ${level} ${subject} response defines the central concept in "${topic}", develops ${Math.max(2, Math.ceil(entry.maxMarks / 2))} distinct analytical points, and supports them with an accurate syllabus example.`,
-    };
-  });
+      verdict,
+      strengths,
+      missingPoints,
+      feedback: `Awarded ${score}/${entry.maxMarks} marks (${Math.round(pctItem * 100)}%) based on alignment with the ${subject} marking scheme.`,
+      modelAnswer: realModelAnswer,
+    });
+  }
 
   const totalScore = evaluations.reduce((s, e) => s + e.score, 0);
   const totalMax = evaluations.reduce((s, e) => s + e.maxMarks, 0);
   const percentage = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 0;
 
   return {
-    source: "fallback",
+    source: "ml",
     level,
     subject,
     topic,
@@ -551,11 +719,10 @@ Return valid JSON in this exact shape:
     totalMax,
     percentage,
     grade: gradeFromPercentage(percentage),
-    overallSummary: `Completed marking for ${evaluations.length} question(s) with an overall score of ${percentage}% (Grade ${gradeFromPercentage(percentage)}).`,
+    overallSummary: `Marked ${evaluations.length} question${evaluations.length === 1 ? "" : "s"} — total score ${totalScore}/${totalMax} (${percentage}%, Grade ${gradeFromPercentage(percentage)}). Full correct answers are provided below.`,
     studyRecommendations: [
-      `Review official ${level} ${subject} syllabus definitions for ${topic}.`,
-      "Practice structuring answers with clear bullet points matched to mark allocations.",
-      "Time yourself under Pre-GCE Simulation mode to build exam confidence.",
+      `Compare each response directly against the full ${level} ${subject} model answers below.`,
+      `Focus on exact technical terms, formulas, and units highlighted in the marking points.`,
     ],
     evaluations,
   };
@@ -1000,17 +1167,27 @@ export const generateTopicNotes = async ({
   const mlRelatedQuestions = Array.isArray(mlContext?.related_questions)
     ? mlContext.related_questions
     : [];
+  const mlRelatedNotes = Array.isArray(mlContext?.related_notes)
+    ? mlContext.related_notes
+    : [];
   const mlKeywords = Array.isArray(mlContext?.paper_keywords) ? mlContext.paper_keywords : [];
 
   const systemPrompt =
     "You are an authoritative Cameroon GCE textbook author. Write concrete, factual, textbook-grade study notes packed with exact definitions, laws, formulas, classifications, OHADA entries/chemical equations/dates, and fully worked step-by-step examples. STRICT RULES: Never refer to 'the student' or 'learners', never write 'examiners test you', and never tell anyone to 'go verify', 'review your textbook', or 'study the syllabus'. Deliver the complete concrete knowledge directly. Return strictly valid JSON.";
 
+  const mlNotesSnippet = mlRelatedNotes.length
+    ? `\n- Authoritative Study-Note Passages Retrieved from S-Learn's Trained ML Knowledge Bank:\n${mlRelatedNotes
+        .slice(0, 3)
+        .map((n, i) => `${i + 1}. [${n.title}] ${n.content.slice(0, 360)}`)
+        .join("\n")}`
+    : "";
+
   const mlGroundingSnippet = mlRelatedQuestions.length
-    ? `\n- Real Exam Questions Retrieved from S-Learn's Trained ML Model (use these to keep notes exam-focused):\n${mlRelatedQuestions
+    ? `${mlNotesSnippet}\n- Real Exam Questions Retrieved from S-Learn's Trained ML Model (use these to keep notes exam-focused):\n${mlRelatedQuestions
         .slice(0, 3)
         .map((q, i) => `${i + 1}. ${q.question_text} (Answer: ${q.answer})`)
         .join("\n")}`
-    : "";
+    : mlNotesSnippet;
 
   const userPrompt = `
 Generate complete, structured study notes for:
@@ -1096,7 +1273,7 @@ Return valid JSON in this exact shape:
     console.warn("Notes AI generation failed, using structured syllabus fallback:", err.message);
   }
 
-  // Concrete textbook-grade fallback built from curated GCE content & real ML facts (zero meta-text).
+  // Concrete textbook-grade fallback built from curated GCE content & trained ML knowledge bank (zero meta-text).
   return buildConcreteFallbackNotes({
     level,
     subject,
@@ -1105,6 +1282,7 @@ Return valid JSON in this exact shape:
     concepts: cleanConcepts,
     objectives: cleanObjectives,
     mlRelatedQuestions,
+    mlRelatedNotes,
     mlKeywords,
   });
 };
@@ -1136,6 +1314,9 @@ export const assistStudentLearning = async ({
   const relatedQuestions = Array.isArray(mlData?.related_questions)
     ? mlData.related_questions
     : [];
+  const relatedNotes = Array.isArray(mlData?.related_notes)
+    ? mlData.related_notes
+    : [];
   const paperKeywords = Array.isArray(mlData?.paper_keywords) ? mlData.paper_keywords : [];
 
   const systemPrompt =
@@ -1146,6 +1327,12 @@ Student Question (${level} · ${effectiveSubject}${topic ? ` · ${topic}` : ""})
 "${cleanQuery}"
 
 Trained ML Model Classification: ${predictedSubject}
+Matched Study-Note & Textbook Passages:
+${relatedNotes
+  .slice(0, 3)
+  .map((n, idx) => `${idx + 1}. ${n.title}: ${n.content.slice(0, 420)}`)
+  .join("\n")}
+
 Matched GCE Corpus Questions & Answers:
 ${relatedQuestions
   .map(
@@ -1177,39 +1364,68 @@ Return valid JSON:
         examTip: String(ai.examTip || ""),
         paperKeywords,
         relatedQuestions,
+        relatedNotes,
       };
     }
   } catch (err) {
     console.warn("ML Study Assistant LLM synthesis failed, returning pure ML retrieval:", err.message);
   }
 
-  // Pure Trained ML Model concrete explanation when offline / LLM unavailable
+  // Pure Trained ML Model concrete explanation grounded in retrieved textbook passages + verified exam items
+  const topNote = relatedNotes[0];
+  const secondNote = relatedNotes[1];
   const topMatch = relatedQuestions[0];
-  const synthesized = topMatch
-    ? `${topMatch.question_text}\n\nExplanation: ${
-        topMatch.explanation ||
-        buildDirectQuestionExplanation({
-          question_text: topMatch.question_text,
-          answer: topMatch.answer,
-          options: topMatch.options,
-          subject: effectiveSubject,
-        })
-      }`
-    : `${effectiveSubject} (${level}): ${topic || cleanQuery} is governed by formal definitions, governing equations, and systematic application of ${effectiveSubject} principles.`;
+
+  let synthesized;
+  if (topNote) {
+    const parts = [topNote.content];
+    if (secondNote && secondNote.content && secondNote.id !== topNote.id) {
+      parts.push(`${secondNote.title}: ${secondNote.content.slice(0, 520)}`);
+    }
+    if (topMatch) {
+      parts.push(
+        `Applied GCE Example — ${topMatch.question_text} Answer: ${topMatch.answer}.${
+          topMatch.explanation ? ` ${topMatch.explanation}` : ""
+        }`,
+      );
+    }
+    synthesized = parts.join("\n\n");
+  } else if (topMatch) {
+    synthesized = `${topMatch.question_text}\n\nExplanation: ${
+      topMatch.explanation ||
+      buildDirectQuestionExplanation({
+        question_text: topMatch.question_text,
+        answer: topMatch.answer,
+        options: topMatch.options,
+        subject: effectiveSubject,
+      })
+    }`;
+  } else {
+    synthesized = `${effectiveSubject} (${level}): ${topic || cleanQuery} is governed by formal definitions, governing equations, and systematic application of ${effectiveSubject} principles.`;
+  }
+
+  const keyTakeaways = [
+    ...relatedNotes.slice(0, 2).map((n) => {
+      const firstSentence = String(n.content || "").split(/(?<=[.!?])\s+/)[0] || n.content;
+      return `${n.title}: ${firstSentence.slice(0, 220)}`;
+    }),
+    ...relatedQuestions.slice(0, 2).map((item) =>
+      item.explanation ? `${item.answer}: ${item.explanation.slice(0, 200)}` : `${item.answer} (${item.topic})`,
+    ),
+  ].slice(0, 4);
 
   return {
-    engine: "Trained ML Model",
+    engine: relatedNotes.length ? "Trained ML Knowledge & Exam Model" : "Trained ML Model",
     level,
     subject: effectiveSubject,
     predictedSubject,
     topic,
     query: cleanQuery,
     answer: synthesized,
-    keyTakeaways: relatedQuestions.slice(0, 3).map((item) =>
-      item.explanation ? `${item.answer}: ${item.explanation}` : `${item.answer} (${item.topic})`,
-    ),
+    keyTakeaways,
     examTip: `State the governing ${effectiveSubject} definition or formula first, substitute known values with exact SI/OHADA units, and conclude with the final result clearly underlined.`,
     paperKeywords,
     relatedQuestions,
+    relatedNotes,
   };
 };

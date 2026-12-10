@@ -102,6 +102,10 @@ function ModelAnswersPage() {
       formData.append("subject", subject.trim() || "General");
       formData.append("paperTitle", paperTitle.trim());
       formData.append("questionsText", questionsText.trim());
+      const pickedPaper = savedPapers.find((p) => String(p.id) === String(selectedPaperId));
+      if (pickedPaper?.link && !selectedFile) {
+        formData.append("paperLink", pickedPaper.link);
+      }
       if (selectedFile) {
         formData.append("paper", selectedFile);
       }

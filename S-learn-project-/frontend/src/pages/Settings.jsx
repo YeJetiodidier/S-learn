@@ -761,7 +761,7 @@ function Settings() {
                         <label>Link (Optional)</label>
                         <input
                           type="text"
-                          placeholder="e.g. /smartsubjects"
+                          placeholder="e.g. /gce-papers"
                           value={announcement.link}
                           onChange={(e) => setAnnouncement({ ...announcement, link: e.target.value })}
                         />

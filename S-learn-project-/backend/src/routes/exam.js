@@ -71,8 +71,8 @@ router.post("/submit", requireDatabase, async (req, res) => {
 
 // POST /api/exam/model-answers (supports multipart paper upload OR JSON)
 router.post("/model-answers", upload.single("paper"), async (req, res) => {
-  const { level, subject, paperTitle, questionsText } = req.body || {};
-  if (!subject && !questionsText && !req.file) {
+  const { level, subject, paperTitle, questionsText, paperLink } = req.body || {};
+  if (!subject && !questionsText && !paperLink && !req.file) {
     return res.status(400).json({
       error: "Please select a subject, upload a paper, or paste exam questions.",
     });
@@ -83,6 +83,7 @@ router.post("/model-answers", upload.single("paper"), async (req, res) => {
       subject: subject || "General",
       paperTitle: paperTitle || "",
       questionsText: questionsText || "",
+      paperLink: paperLink || "",
       file: req.file || null,
     });
     res.json(result);

@@ -10,9 +10,9 @@
     "db:import:legacy-postgres": "node scripts/migrate_legacy_postgres.js",
     "db:import:files": "node scripts/migrate_documents_to_blob.js",
     "db:replace:papers": "node scripts/replace_papers_from_documents.js",
-    "ml:fetch": ".venv-ml/bin/python scripts/fetch_ml_datasets.py",
-    "ml:train": ".venv-ml/bin/python ml_exam_generator.py --train",
-    "ml:verify": ".venv-ml/bin/python ml_exam_generator.py --verify"
+    "ml:fetch": "node scripts/fetch_ml_datasets.mjs",
+    "ml:train": "node scripts/train_ml_model.mjs",
+    "ml:verify": "node scripts/train_ml_model.mjs --verify"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +27,7 @@
     "firebase-admin": "^13.0.2",
     "multer": "^2.2.0",
     "nodemon": "^3.1.14",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "unpdf": "^3.0.0"
   }
 }
