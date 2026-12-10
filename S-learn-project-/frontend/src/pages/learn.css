@@ -1242,3 +1242,155 @@
     font-size: 1.55rem;
   }
 }
+
+/* ── Visual Diagram & Comparison Table ── */
+.lrn-example-pre {
+  white-space: pre-line;
+}
+
+.lrn-diagram-card {
+  margin: 0;
+  padding: 18px 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lrn-diagram-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.lrn-diagram-canvas {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.lrn-diagram-svg {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.lrn-diagram-caption {
+  font-size: 0.85rem;
+  color: #475569;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.lrn-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.lrn-comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  background: #ffffff;
+}
+
+.lrn-comparison-table th {
+  background: #eaf2ff;
+  color: #1652c6;
+  font-weight: 700;
+  text-align: left;
+  padding: 11px 14px;
+  border-bottom: 1px solid #dbeafe;
+}
+
+.lrn-comparison-table td {
+  padding: 10px 14px;
+  color: #334155;
+  border-bottom: 1px solid #eef2f6;
+  vertical-align: top;
+  line-height: 1.45;
+}
+
+.lrn-comparison-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.lrn-comparison-table tbody tr:nth-child(even) td {
+  background: #f8fafc;
+}
+
+.lrn-comparison-table td:first-child {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+[data-theme="dark"] .lrn-diagram-card {
+  background: #162032;
+  border-color: #334155;
+}
+
+[data-theme="dark"] .lrn-diagram-title {
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .lrn-diagram-caption {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .lrn-diagram-svg .lrn-svg-box {
+  fill: #1e293b;
+}
+
+[data-theme="dark"] .lrn-diagram-svg .lrn-svg-child {
+  fill: #0f172a;
+  stroke: #334155;
+}
+
+[data-theme="dark"] .lrn-diagram-svg .lrn-svg-label {
+  fill: #f1f5f9;
+}
+
+[data-theme="dark"] .lrn-diagram-svg .lrn-svg-sub {
+  fill: #cbd5e1;
+}
+
+[data-theme="dark"] .lrn-diagram-svg .lrn-svg-axis {
+  stroke: #94a3b8;
+}
+
+[data-theme="dark"] .lrn-diagram-svg .lrn-svg-grid {
+  stroke: #334155;
+}
+
+[data-theme="dark"] .lrn-table-wrap {
+  border-color: #334155;
+}
+
+[data-theme="dark"] .lrn-comparison-table {
+  background: #1e293b;
+}
+
+[data-theme="dark"] .lrn-comparison-table th {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border-bottom-color: #334155;
+}
+
+[data-theme="dark"] .lrn-comparison-table td {
+  color: #cbd5e1;
+  border-bottom-color: #334155;
+}
+
+[data-theme="dark"] .lrn-comparison-table tbody tr:nth-child(even) td {
+  background: #273449;
+}
+
+[data-theme="dark"] .lrn-comparison-table td:first-child {
+  color: #f1f5f9;
+}

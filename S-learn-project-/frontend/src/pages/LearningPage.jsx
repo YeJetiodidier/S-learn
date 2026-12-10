@@ -3,13 +3,14 @@ import { useLocation, useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import StatusBanner from "../components/StatusBanner";
 import ExamModeModal from "../components/ExamModeModal";
+import TopicDiagram from "../components/TopicDiagram";
 import { ACADEMIC_LEVELS, GCE_STREAMS, getSubjectsForLevel } from "../data/syllabusCatalog";
 import { backendRequest } from "../firebase/apiClient";
 import { getFriendlyErrorMessage } from "../utils/friendlyError";
 import "../dashboard.css";
 import "./learn.css";
 
-const NOTES_CACHE_KEY = "slearn_generated_notes_v1";
+const NOTES_CACHE_KEY = "slearn_generated_notes_v2";
 
 const loadNotesCache = () => {
   try {
@@ -423,6 +424,13 @@ function LearningPage() {
                 </section>
               )}
 
+              {activeNotes.diagram && (
+                <section className="lrn-notes-block">
+                  <h2 className="lrn-block-heading">Visual Concept Diagram</h2>
+                  <TopicDiagram diagram={activeNotes.diagram} />
+                </section>
+              )}
+
               {activeNotes.sections?.length > 0 && (
                 <section className="lrn-notes-block">
                   <h2 className="lrn-block-heading">Detailed Lesson Notes</h2>
@@ -430,7 +438,14 @@ function LearningPage() {
                     {activeNotes.sections.map((sec, idx) => (
                       <div key={idx} className="lrn-lesson-section">
                         <h3>{sec.heading}</h3>
-                        <p className="lrn-lesson-prose">{sec.content}</p>
+                        {String(sec.content || "")
+                          .split(/\n\s*\n/)
+                          .filter(Boolean)
+                          .map((para, pIdx) => (
+                            <p key={pIdx} className="lrn-lesson-prose">
+                              {para}
+                            </p>
+                          ))}
                         {sec.bulletPoints?.length > 0 && (
                           <ul className="lrn-lesson-bullets">
                             {sec.bulletPoints.map((pt, pIdx) => (
@@ -441,7 +456,7 @@ function LearningPage() {
                         {sec.workedExample && (
                           <div className="lrn-example-box">
                             <strong>Worked Example</strong>
-                            <p>{sec.workedExample}</p>
+                            <p className="lrn-example-pre">{sec.workedExample}</p>
                           </div>
                         )}
                       </div>
@@ -449,6 +464,35 @@ function LearningPage() {
                   </div>
                 </section>
               )}
+
+              {activeNotes.comparisonTable?.headers?.length > 0 &&
+                activeNotes.comparisonTable?.rows?.length > 0 && (
+                  <section className="lrn-notes-block">
+                    <h2 className="lrn-block-heading">
+                      {activeNotes.comparisonTable.title || "Comparison Summary"}
+                    </h2>
+                    <div className="lrn-table-wrap">
+                      <table className="lrn-comparison-table">
+                        <thead>
+                          <tr>
+                            {activeNotes.comparisonTable.headers.map((header, hIdx) => (
+                              <th key={hIdx}>{header}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeNotes.comparisonTable.rows.map((row, rIdx) => (
+                            <tr key={rIdx}>
+                              {(Array.isArray(row) ? row : []).map((cell, cIdx) => (
+                                <td key={cIdx}>{cell}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
 
               {activeNotes.examTips?.length > 0 && (
                 <section className="lrn-tips-card">

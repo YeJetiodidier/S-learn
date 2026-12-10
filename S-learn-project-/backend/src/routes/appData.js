@@ -21,21 +21,23 @@ export const requireFirebaseUser = async (req, res, next) => {
 
   try {
     req.user = await verifyFirebaseIdToken(token);
-    await pool.query(
-      `INSERT INTO app_users (uid, email, username)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (uid) DO UPDATE SET
-         email = COALESCE(EXCLUDED.email, app_users.email),
-         username = CASE
-           WHEN app_users.username = '' THEN COALESCE(NULLIF(EXCLUDED.username, ''), app_users.username)
-           ELSE app_users.username
-         END`,
-      [
-        req.user.uid,
-        req.user.email || null,
-        req.user.name || req.user.email?.split("@")[0] || "",
-      ],
-    );
+    if (pool) {
+      await pool.query(
+        `INSERT INTO app_users (uid, email, username)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (uid) DO UPDATE SET
+           email = COALESCE(EXCLUDED.email, app_users.email),
+           username = CASE
+             WHEN app_users.username = '' THEN COALESCE(NULLIF(EXCLUDED.username, ''), app_users.username)
+             ELSE app_users.username
+           END`,
+        [
+          req.user.uid,
+          req.user.email || null,
+          req.user.name || req.user.email?.split("@")[0] || "",
+        ],
+      );
+    }
     next();
   } catch (error) {
     if (error?.code?.startsWith("auth/")) {

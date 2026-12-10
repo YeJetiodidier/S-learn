@@ -103,8 +103,8 @@ function Register() {
 
     try {
       await registerUser(formData.name, formData.email, formData.password);
-      setSuccess("Account created! Redirecting to login...");
-      setTimeout(() => navigate("/login"), 1500);
+      setSuccess("Account created! Entering your learning space...");
+      setTimeout(() => navigate("/loading"), 1000);
     } catch (err) {
       setError(mapAuthError(err));
     }

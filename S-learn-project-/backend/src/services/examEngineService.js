@@ -9,6 +9,7 @@ import {
 import {
   buildConcreteFallbackNotes,
   buildDirectQuestionExplanation,
+  matchCuratedTopic,
 } from "./concreteNotesEngine.js";
 
 const parseJsonSafe = (raw) => {
@@ -1052,6 +1053,8 @@ Return valid JSON in this exact shape:
 }
 `.trim();
 
+  const curatedMatch = matchCuratedTopic(topicTitle, cleanConcepts);
+
   try {
     const ai = await callLLMJson({ systemPrompt, userPrompt, maxTokens: 3600 });
     if (ai && Array.isArray(ai.sections) && ai.sections.length > 0) {
@@ -1076,6 +1079,8 @@ Return valid JSON in this exact shape:
           bulletPoints: Array.isArray(s.bulletPoints) ? s.bulletPoints.map(String) : [],
           workedExample: String(s.workedExample || ""),
         })),
+        comparisonTable: ai.comparisonTable || curatedMatch?.comparisonTable || null,
+        diagram: ai.diagram || curatedMatch?.diagram || null,
         examTips: Array.isArray(ai.examTips) ? ai.examTips.map(String) : [],
         quickCheck: Array.isArray(ai.quickCheck)
           ? ai.quickCheck.map((qc) => ({
